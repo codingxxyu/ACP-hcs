@@ -209,6 +209,45 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
    **预期结果**：`succeeded` 或 `open`。再用浏览器打开 `https://<platform-address>`，能以平台管理员登录。
 
+5. **平台组件、`ClusterModule` 与 Pod**（Validation 页面，`ac` 代替 `kubectl`，仍在 `global` 上）：
+
+   ```bash
+   ac config use-cluster global
+   # 基础模块已部署且健康，预期输出 Completed Healthy
+   ac get clustermodule global \
+     -o jsonpath='{.status.base.deployStatus}{" "}{.status.base.runningStatus}{"\n"}'
+   # 无 AppRelease 处于失败状态
+   ac get apprelease -A
+   # 核心与对齐模块报告当前阶段与版本
+   ac get moduleinfo -l cpaas.io/cluster-name=global
+   # cpaas-system 中关键 Pod 均 Running 或 Completed
+   ac get pod -n cpaas-system
+   ```
+
+   **预期结果**：`ClusterModule/global` 输出 `Completed Healthy`；`AppRelease` 无失败；关键 Pod `Running` 或 `Completed`。`create` 返回后 Kube-OVN、认证等组件可能仍在启动，`ClusterModule/global` 会短暂显示非 `Completed Healthy`，几分钟内收敛；判定失败前重跑第一条命令直到输出 `Completed Healthy`。
+
+6. **平台镜像源（ProductBase 与仓库）**（Validation 页面）：
+
+   ```bash
+   ac get productbase base \
+     -o jsonpath='{.spec.registry.address}{"\t"}{.spec.registry.external}{"\n"}'
+   # 外部仓库：address = cpaas-registry.cpaas-system，第二个值 = true
+   ac -n cpaas-system get registry cpaas-registry \
+     -o jsonpath='{.spec.mode}{"\t"}{.spec.endpoints}{"\t"}{.status.phase}{"\n"}'
+   # 预期：mirror、准备的仓库地址、Ready
+   ac -n cpaas-system get cluster global \
+     -o jsonpath='{.metadata.annotations.cpaas\.io/registry-address}{"\n"}'
+   # global 记录的仓库地址与 ProductBase 一致
+   ac get moduleplugins                # 必需 Extension catalog 条目存在
+   ac get pods --all-namespaces | awk '$4 ~ /ImagePullBackOff|ErrImagePull/'   # 无输出
+   ```
+
+   使用认证仓库时，确认拉取 Secret 存在（不要打印内容）：`ac -n cpaas-system get secret global-registry-auth`。
+
+   **预期结果**：`ProductBase` 地址为 `cpaas-registry.cpaas-system`、第二个值为 `true`；`registry cpaas-registry` 输出 `mirror`、准备的仓库地址、`Ready`；`global` 记录相同地址；`moduleplugins` 列出必需 Extension；最后一条命令无输出（无 Pod 卡在拉镜像）。`ProductBase.status.artifacts` 中无关 Extension 的 `Absent` 条目不是失败。
+
+7. **Cluster Plugins**（Web Console，无命令行）：打开 **管理员 > Marketplace > Cluster Plugins**，确认必需应用可用且无安装失败。
+
 ## 步骤 9. 备份安装目录
 
 `<install-dir>` 保存 `install-config.yaml`、渲染的 manifests、`output/kubeconfig` 和日志的唯一副本；`output/kubeconfig` 和 `logs/` 只存在于此，`output/kubeconfig` 不会自动续期。回收 bootstrap 节点前把整个目录复制到安全位置（不要提交到本仓库）。

@@ -17,7 +17,19 @@
 ## 2. 安装包与镜像仓库
 
 - [ ] 下载同一版本、同一 CPU 架构的 Core Package、ACP Common Aligned Extensions、ACP Common Agnostic Extensions。
-- [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。上传步骤见 https://docs.alauda.io/container_platform/4.5/install/prepare/external-platform-image-registry.html#prepare-the-target-version-payload （副本未包含）。
+- [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。
+
+上传 payload（在 bootstrap 节点上，进入解压出的安装包目录；REGISTRY_ADDRESS 取 REG-01，匿名仓库不设用户名/密码）：
+
+```bash
+export REGISTRY_ADDRESS=<host>:<port>   # REG-01，不带 scheme 和 /v2/
+export REGISTRY_USERNAME=<user>         # REG-02；匿名仓库不设置
+export REGISTRY_PASSWORD=<password>     # REG-03；匿名仓库不设置
+res/upload.sh all                       # 上传目标版本完整 payload
+# res/upload.sh necessary               # 或：只上传目标版本必需的最小集
+```
+
+上传步骤见 https://docs.alauda.io/container_platform/4.5/install/prepare/external-platform-image-registry.html#prepare-the-target-version-payload 。
 - [ ] 从 Customer Portal 的 OS 下载页下载本版本发布的 Alauda OS 镜像，按节点架构选择，格式选 `qcow2`。
 
 ## 3. bootstrap 节点
@@ -59,6 +71,16 @@ grep -c '^nameserver' /etc/resolv.conf  # 不大于 2
 | 镜像格式 | `qcow2` |
 | 版本匹配 | 基础设施 provider、Alauda OS 镜像、ACP 版本一致。ACP 4.5 对应 Kubernetes 1.36。镜像中 Kubernetes、containerd、etcd 的版本对照表在副本中为组件占位符，文档未说明，见 https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping |
 | 混合架构 | 同一集群可混合 x86_64 与 aarch64 节点池；此时每个 image ConfigMap 都必须设置 `architecture` |
+
+版本对照（取自 Version Mapping；image ConfigMap 的 `<kubernetes-version>` / `<etcd-tag>` 按 4.5.1 列填写）：
+
+| 组件 | 4.5.0 | 4.5.1 |
+|---|---|---|
+| Kubernetes | v1.36.4-acp.3 | v1.36.4-acp.4 |
+| containerd | 2.2.8-3 | 2.2.10-9 |
+| etcd | v3.6.13-acp.5 | v3.6.13-acp.6 |
+
+来源：https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping
 
 ## 5. HCS 侧通用条件（两个集群都需要）
 
@@ -113,7 +135,7 @@ Node Ports 明细见 [communication_matrix.md](../reference/source-docs-en/insta
 - [ ] **Provider**：`global` 上已安装 **Alauda Container Platform Cluster Bootstrap Provider** 和 **Alauda Container Platform Infrastructure Provider for Huawei Cloud Stack**。用 `ac` 安装在 HCS 上的 `global` 已具备两者。
 - [ ] **`ac` 登录**：运行 `ac` 的机器能以平台管理员登录 `ac login https://<platform-address> --name <session-name>`（CL-01、EXE-05）。
 - [ ] **HCS 凭据 Secret**：在 `global` 的 `cpaas-system` 中创建（[workload/README.md 步骤 1](../workload/README.md#步骤-1-在-global-上创建-hcs-凭据-secret)，CL-15）。
-- [ ] **image ConfigMap**：每个上传到 HCS 的镜像都在 `global` 上登记一个 image ConfigMap。创建集群不读取它，但以后平台升级只能从这些 ConfigMap 找到各 Kubernetes 版本的镜像，缺少时升级找不到镜像（[workload/README.md 步骤 2](../workload/README.md#步骤-2-为镜像登记-image-configmap)）。
+- [ ] **image ConfigMap**：每个上传到 HCS 的镜像都在 `global` 上登记一个 image ConfigMap。创建集群不读取它，但以后平台升级只能从这些 ConfigMap 找到各 Kubernetes 版本的镜像，缺少时升级找不到镜像（[workload/README.md 步骤 2](../workload/README.md#步骤-2-为镜像登记-image-configmap)，模板见 [workload/hcs-image-configmap.yaml.example](../workload/hcs-image-configmap.yaml.example)）。
 - [ ] **镜像仓库选择**：继承 `global` 的仓库（默认），或专用仓库（REG-04、REG-05）。创建后不能更换。
 - [ ] **集群名**：DNS-1123 subdomain，最多 63 字符，不能是 `global`，不能以 `global-` 开头（CL-11）。
 - [ ] **CIDR**：Pod/Service/join CIDR 不与主机网络、同一 `global` 下其他集群的 CIDR 重叠（NET-30 ~ NET-32）。

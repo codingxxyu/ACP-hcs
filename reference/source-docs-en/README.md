@@ -6,6 +6,7 @@
 
 - 原文中的链接指向 `.mdx`（文档站源文件名），本副本中对应文件为 `.md`；不在本目录中的页面请用 docs.alauda.io 地址访问。
 - 以下页面在副本中只含文档站组件占位符，内容未展开：4 个 HCS API 参考页（`<K8sAPI>`）、`overview/alauda_os_support_matrix.md` 的 Version Mapping 表（`<VersionMappingTable />`）、`workload_clusters/alauda_os/huawei-cloud-stack/prerequisites.md` 的 image ConfigMap 生成器（`<VmTemplateConfigMap>`）。
+- 本副本是 4.5（提交 593f4f9）的快照，未同步 docs.alauda.io 当前的 4.5.1。4.5.1 的差异（Kubernetes/containerd/etcd 版本对照、`cluster destroy` 的 `--reclaim-disks` 行为）已写入中文文档，见上级 [README.md](../../README.md#451-变更相对-450)。
 
 | 文件 | 标题 | Source URL |
 |---|---|---|

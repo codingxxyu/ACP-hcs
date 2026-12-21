@@ -1,0 +1,48 @@
+# ==============================================================================
+# 文件：workload/hcs-image-configmap.yaml.example
+# 用途：为上传到 HCS 的每个 Alauda OS 镜像，在 global 集群 cpaas-system 中登记一个 image ConfigMap。
+#       创建集群不读取它；平台升级只能靠它找到各 Kubernetes 版本的镜像（ACP 无法发现 HCS 项目中的镜像）。
+#       每个 HCS 集群都需要，包括用 YAML 创建的集群（global 与业务集群）。
+# 来源：Prerequisites for Huawei Cloud Stack Workload Clusters 的 image ConfigMap 生成器（4.5.1 输出，逐字）
+#   https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/prerequisites.html#image-configmap
+# 与原文的差异：本文件是生成器输出的逐字内容，占位符（<>）与中文注释为本仓库新增。
+#
+# 放在哪里：任一已 ac login 到平台的机器。先 ac config use-cluster global，再 apply。
+# 怎么用（原文命令）：
+#   ac config use-cluster global
+#   ac apply -f hcs-image-configmap.yaml
+#
+# 使用前必改（右侧为 docs/02-environment-plan.md 中「image ConfigMap」的行名）：
+#   <os>                 IMG-01  OS 变体：m55 / ko / ku（镜像名的一部分）
+#   <arch-in-name>       IMG-02  x86-64 或 aarch64（名称中 x86_64 写作 x86-64）
+#   <acp-version>        IMG-03  该 ACP 版本，如 v4.5.1
+#   <image-name>         IMG-04  HCS 中的镜像名（global 用 HCS-07，业务集群用 HCS-08）
+#   <kubernetes-version> IMG-05  该 ACP 版本的 Kubernetes 版本（4.5.1 = v1.36.4-acp.4）
+#   <etcd-tag>           IMG-06  该 ACP 版本的 etcd tag（4.5.1 = v3.6.13-acp.6）
+#   <architecture>       IMG-07  x86_64 或 aarch64
+#
+# 规则（原文）：
+#   - 每个镜像一个；每种架构一个；每个 ACP 版本每种架构只登记一个镜像；保留早期 ACP 版本的 ConfigMap。
+#   - label cpaas.io/hcs-vm-template 的值必须等于 HCS 中的镜像名。
+#   - 混合 x86_64 与 aarch64 节点池的集群，每个 image ConfigMap 都必须设置 architecture。
+#   - 版本对照见 https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping
+#     （4.5.1：Kubernetes v1.36.4-acp.4，etcd v3.6.13-acp.6，containerd 2.2.10-9）。
+# ==============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  # [必改] IMG-01 ~ IMG-03。名称：hcs-vm-template-<os>-<arch-in-name>-v<acp-version>。
+  name: hcs-vm-template-<os>-<arch-in-name>-v<acp-version>
+  namespace: cpaas-system
+  labels:
+    # [必改] IMG-04。值必须等于 HCS 中的镜像名。
+    cpaas.io/hcs-vm-template: "<image-name>"
+    # [必改] IMG-03。制作该镜像所用 Alauda OS 镜像的 ACP 版本。
+    cpaas.io/distribution-version: "v<acp-version>"
+data:
+  # [必改] IMG-05。该 ACP 版本的 Kubernetes 版本。
+  kubernetesVersion: "<kubernetes-version>"
+  # [必改] IMG-06。该 ACP 版本的 etcd tag。
+  etcdTag: "<etcd-tag>"
+  # [必改] IMG-07。x86_64 或 aarch64。
+  architecture: "<architecture>"

@@ -6,7 +6,7 @@
 
 | 项目 | 值 |
 |---|---|
-| 产品版本 | Alauda Container Platform 4.5（Kubernetes 1.36） |
+| 产品版本 | Alauda Container Platform 4.5.1（Kubernetes v1.36.4-acp.4） |
 | 基础设施 | Huawei Cloud Stack，provider `hcs` |
 | 节点操作系统 | Alauda OS（`qcow2` 镜像） |
 | 部署拓扑 | 1 套 `global` 集群 + 1 个业务（workload）集群，都在 HCS 上；不含容灾 |
@@ -55,6 +55,7 @@
 │   ├── README.md                      业务集群部署 runbook + install-config.yaml 改值说明
 │   ├── install-config.yaml            业务集群完整模板
 │   ├── hcs-credential.env.example     HCS 凭据模板（真实文件 hcs-credential.env 不入库）
+│   ├── hcs-image-configmap.yaml.example  image ConfigMap 模板（镜像登记，供平台升级定位镜像）
 │   ├── control-plane/
 │   │   ├── README.md
 │   │   └── machinehealthcheck-control-plane.yaml
@@ -88,6 +89,7 @@
 - 安装目录是 `install-config.yaml`、`output/kubeconfig`、日志和业务集群自动生成的加密密钥的唯一副本，回收 bootstrap 节点前必须备份。
 - 每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。
 - 删除集群会删除持久盘和 raw 盘，数据不可恢复。
+- **4.5.1 起，`ac adm alpha cluster destroy` 默认删除节点持久盘**（数据不可恢复）；在 HCS 上 `--reclaim-disks=false` 不受支持，命令会报错且不删除任何资源（见下方「4.5.1 变更」）。
 
 YAML 约定：每个文件头注明来源 URL、放在哪台机器、用什么命令，以及「使用前必改」占位符和对应的规划表行名；字段注释中 `[必改]` 为必须替换的环境值，`[按需]` 为可选或有默认值。YAML 的结构、字段、取值和占位符逐字来自原文代码块。原文没有写的内容标为「文档未说明」，由本仓库推断的内容标为「推断」。
 
@@ -98,7 +100,24 @@ YAML 约定：每个文件头注明来源 URL、放在哪台机器、用什么�
 | 原文站点 | https://docs.alauda.io/container_platform/4.5/ |
 | 原文仓库 | https://github.com/alauda/acp-docs@release-4.5（593f4f9） |
 | 原文获取日期（retrieved） | 2026-12-04 |
+| 4.5.1 核对日期 | 2026-12-22（见「4.5.1 变更」） |
 | 原文副本 | [reference/source-docs-en/](reference/source-docs-en/README.md)（44 个 Markdown，只读） |
+
+## 4.5.1 变更（相对 4.5.0）
+
+本仓库基于 4.5 文档，已按 docs.alauda.io 当前（含 4.5.1）核对。docs.alauda.io 按次版本划分路径（`/container_platform/4.5/`），没有独立的 4.5.1 站点；4.5.1 是 4.5 文档内的一个补丁版本，其变化体现在 release notes 和版本对照表里。与本仓库相关的差异：
+
+| 项 | 4.5.0 | 4.5.1 |
+|---|---|---|
+| Kubernetes | v1.36.4-acp.3 | v1.36.4-acp.4 |
+| containerd | 2.2.8-3 | 2.2.10-9 |
+| etcd | v3.6.13-acp.5 | v3.6.13-acp.6 |
+
+来源：https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping
+
+**行为变更：`ac adm alpha cluster destroy` 的磁盘回收。** 4.5.1 起该命令默认删除每个节点的持久盘和 raw 盘（数据不可恢复）；在 HCS（以及 vSphere、DCS）上 `--reclaim-disks=false` 不受支持，命令会报错且不删除任何资源。详见 [workload/README.md 删除业务集群](workload/README.md#删除业务集群)。
+
+其余 4.5.1 修复（不影响部署步骤）：节点清理后重新加入的 `MachineConfigPool` 不再卡在 Degraded；备份仓库（Velero `BackupStorageLocation`）正确同步到业务集群；`ac` 下载偶发 404 已修复。来源：https://docs.alauda.io/container_platform/4.5/overview/release_notes.html
 
 ## 参考来源
 

@@ -8,6 +8,7 @@
 |---|---|
 | [install-config.yaml](install-config.yaml) | 完整模板，复制到该集群的 `<install-dir>` 后填写 |
 | [hcs-credential.env.example](hcs-credential.env.example) | HCS 凭据模板；复制为 `hcs-credential.env`（被 `.gitignore` 忽略）后创建凭据 Secret |
+| [hcs-image-configmap.yaml.example](hcs-image-configmap.yaml.example) | image ConfigMap 模板：为每个上传到 HCS 的镜像登记，供平台升级定位镜像 |
 | [control-plane/README.md](control-plane/README.md) | 控制面：ELB/VIP、`controlPlaneHA`、可用区、磁盘、主机名、渲染对象、日常运维、MachineHealthCheck |
 | [worker/README.md](worker/README.md) | worker：节点组、可用区、磁盘、渲染对象、扩缩容、新增节点组、MachineHealthCheck |
 
@@ -67,17 +68,32 @@ ac -n cpaas-system get secret <credential-secret-name>
 
 上传镜像到 HCS 的同时，在 `global` 上为每个镜像登记一个 ConfigMap。创建集群不读取这些 ConfigMap，但平台升级只能从它们获知各 Kubernetes 版本的镜像（ACP 无法发现 HCS 项目中的镜像）；不登记，以后升级找不到镜像。原文写明「每个 HCS 集群都需要」，包括用 YAML 创建的集群。
 
-原文的 ConfigMap 由文档站生成器（`<VmTemplateConfigMap provider="hcs">`）输出命令，副本中只有组件标签，没有 YAML，本仓库不提供。操作：
+模板见本仓库 [hcs-image-configmap.yaml.example](hcs-image-configmap.yaml.example)（4.5.1 生成器输出的逐字内容）。操作为：
 
-1. 打开 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/prerequisites.html#image-configmap ，在生成器中选择要登记的每种架构。
-2. 先执行 `ac config use-cluster global`，再运行生成器打印的命令。
+1. 复制 `hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07，见 [02-environment-plan.md](../docs/02-environment-plan.md#image-configmap)）。
+2. 先执行 `ac config use-cluster global`，再 `ac apply -f hcs-image-configmap.yaml`。每种架构一个 ConfigMap。
 
-| 项目 | 原文内容 |
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hcs-vm-template-<os>-<arch-in-name>-v<acp-version>   # 如 hcs-vm-template-m55-x86-64-v4.5.1
+  namespace: cpaas-system
+  labels:
+    cpaas.io/hcs-vm-template: "<image-name>"                 # 值 = HCS 中的镜像名
+    cpaas.io/distribution-version: "v<acp-version>"
+data:
+  kubernetesVersion: "<kubernetes-version>"                  # 4.5.1 = v1.36.4-acp.4
+  etcdTag: "<etcd-tag>"                                      # 4.5.1 = v3.6.13-acp.6
+  architecture: "<architecture>"                             # x86_64 或 aarch64
+```
+
+| 项目 | 内容 |
 |---|---|
 | 记录的内容 | 镜像名；制作镜像所用 Alauda OS 镜像的 ACP 版本；该 ACP 版本的 Kubernetes 版本和 etcd tag；架构 |
-| 标签 | `cpaas.io/hcs-vm-template`，值必须等于 HCS 中的镜像名（HCS-08） |
-| 名称 | 原文只说明名称中把 `x86_64` 写作 `x86-64`；完整命名规则在生成器中 |
-| 占位符 | `<os>`（如 `m55`、`ko`、`ku`）；`<acp-version>`、`<kubernetes-version>`、`<etcd-tag>` 取自 Version Mapping 表对应行；`<architecture>` 为 `x86_64` 或 `aarch64` |
+| 标签 | `cpaas.io/hcs-vm-template`（值 = HCS 中的镜像名）、`cpaas.io/distribution-version`（ACP 版本） |
+| 名称 | `hcs-vm-template-<os>-<arch-in-name>-v<acp-version>`，名称中 `x86_64` 写作 `x86-64` |
+| 占位符 | `<os>`（`m55`/`ko`/`ku`）；`<acp-version>`（如 `v4.5.1`）；`<kubernetes-version>`、`<etcd-tag>` 取自 Version Mapping（4.5.1 = v1.36.4-acp.4 / v3.6.13-acp.6，见 https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping）；`<architecture>` 为 `x86_64` 或 `aarch64` |
 | 数量规则 | 每个镜像一个；每种架构一个；每个 ACP 版本每种架构只登记一个镜像；保留早期 ACP 版本的 ConfigMap |
 | 混合架构 | 混合 x86_64 与 aarch64 节点池的集群，每个 image ConfigMap 都必须设置 `architecture` |
 
@@ -241,6 +257,8 @@ ac adm alpha cluster wait-for install-complete --cluster <cluster-name>   # wait
 ## 删除业务集群
 
 > 删除集群会删除每个节点的持久盘和 raw 盘，数据不可恢复。其他需要保留的盘，先在 HCS 中从实例上卸载：仍挂在实例上的盘会随实例一起删除。
+>
+> **4.5.1**：`destroy` 默认删除每个节点的持久盘和 raw 盘。在 HCS 上 `--reclaim-disks=false` 不受支持（命令报错且不删除任何资源），不能靠它保留磁盘；要保留的盘只能先在 HCS 中从实例上卸载。
 
 ```bash
 ac config use-cluster global

@@ -217,6 +217,22 @@ NET-30 ~ NET-32 与 NET-10 ~ NET-12 都取默认值时两个集群的 CIDR 相�
 | REG-04 | 业务集群仓库方式 | 继承 `global` 仓库（默认），或专用仓库；创建后不能更换（按需） | 继承 / 专用 | W: 是否启用 `cluster.registrySecretRef` | |
 | REG-05 | 专用仓库凭据 Secret 名 | 仅 REG-04 选专用仓库时；最多 63 字符（按需） | `<registry-secret-name>` | W: `cluster.registrySecretRef.name`（注释） | |
 
+## image ConfigMap
+
+每个上传到 HCS 的镜像都要在 `global` 集群 `cpaas-system` 登记一个 image ConfigMap（每镜像一个，每种架构一个）。字段来自 [workload/hcs-image-configmap.yaml.example](../workload/hcs-image-configmap.yaml.example) 的占位符。
+
+| 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
+|---|---|---|---|---|---|
+| IMG-01 | OS 变体 | 镜像名的一部分（必改） | `m55` / `ko` / `ku` | `workload/hcs-image-configmap.yaml.example`: `metadata.name` 的 `<os>` | |
+| IMG-02 | 架构（名称中） | 名称中 `x86_64` 写作 `x86-64`（必改） | `x86-64` / `aarch64` | 同上：`metadata.name` 的 `<arch-in-name>` | |
+| IMG-03 | ACP 版本 | 制作该镜像所用 Alauda OS 镜像的 ACP 版本（必改） | `v4.5.1` | 同上：`metadata.name` 的 `v<acp-version>`；label `cpaas.io/distribution-version` | |
+| IMG-04 | 镜像名 | HCS 中的镜像名，须等于 label 值（必改） | global 用 HCS-07，业务集群用 HCS-08 | 同上：label `cpaas.io/hcs-vm-template` | |
+| IMG-05 | Kubernetes 版本 | 该 ACP 版本的 Kubernetes 版本（必改） | `v1.36.4-acp.4`（4.5.1） | 同上：`data.kubernetesVersion` | |
+| IMG-06 | etcd tag | 该 ACP 版本的 etcd tag（必改） | `v3.6.13-acp.6`（4.5.1） | 同上：`data.etcdTag` | |
+| IMG-07 | 架构 | 节点架构（必改） | `x86_64` / `aarch64` | 同上：`data.architecture` | |
+
+`<os>`（IMG-01）取镜像名的变体代码；`<image-name>`（IMG-04）是该镜像在 HCS 中的完整名称，label `cpaas.io/hcs-vm-template` 的值必须等于它。`<kubernetes-version>`（IMG-05）、`<etcd-tag>`（IMG-06）取自 [01-prerequisites.md](01-prerequisites.md#4-节点规格与-alauda-os-镜像) 的版本对照表 4.5.1 列。
+
 ## 参考来源
 
 - https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/create_cluster.html

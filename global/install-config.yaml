@@ -1,6 +1,6 @@
 # ==============================================================================
 # 文件：global/install-config.yaml
-# 用途：在 HCS 上安装 global 集群的 install-config.yaml 完整模板（ACP 4.5）。
+# 用途：在 HCS 上安装 global 集群的 install-config.yaml 完整模板（ACP 4.5.1）。
 # 来源：
 #   模板与 HCS 字段（行注释中的 (1)-(18) 为原文编号）：
 #     https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/create_cluster.html#install-config
@@ -8,7 +8,9 @@
 #     https://docs.alauda.io/container_platform/4.5/install/alauda_os/reference.html#install-config
 #   磁盘、主机名、可用区、可选拓扑：
 #     https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html
-# retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）
+# retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）；2026-12-22 按 4.5.1 核对。
+#   4.5.1 模板字段结构与 4.5 一致；相对 4.5.0 仅更新 Kubernetes/containerd/etcd 版本
+#   （v1.36.4-acp.4 / 2.2.10-9 / v3.6.13-acp.6），见 README「4.5.1 变更」。
 # 与原文的差异：删除了文档站标记 "# [!code callout]"；中文注释为本仓库新增；
 #   原文中被注释掉的 YAML（如 "# availabilityZone: <az>"）保持原样。
 #
