@@ -1,0 +1,47 @@
+# ==============================================================================
+# 文件：global/control-plane/machinehealthcheck-control-plane.yaml
+# 用途：控制面节点的 MachineHealthCheck。节点 Ready 条件为 Unknown 或 False 持续超过 timeout 后，
+#       Cluster API 修复该 Machine（默认创建新 Machine 替换）。
+# 来源：Configure a MachineHealthCheck 的 "Configure a MachineHealthCheck For control plane nodes" 代码块（逐字）
+#   https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/machine-health-check.html#configure-a-machinehealthcheck-for-control-plane-nodes
+# retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）
+#
+# 放在哪里：任一已 ac login 到平台的机器；资源创建在管理集群 global 的 cpaas-system 中，作用于 spec.clusterName。
+# 怎么用：原文没有给出创建命令（文档未说明）。原文前提：管理集群上至少已有一个 MachineDeployment 或 KubeadmControlPlane。
+#   用于 global 集群自身时，原文前提还要求：基础设施 provider 和 Cluster Bootstrap Provider 已装在 global 上
+#   （用 ac 安装在 HCS 上的 global 已具备）。
+#
+# 使用前必改（右侧为 docs/02-environment-plan.md 中的行名）：
+#   <control-plane-machinehealthcheck-name>   GCP-17
+#   <cluster-name>                            CL-16（global 侧固定为 global）
+#
+# 标记：[必改] 环境相关、必须替换；[按需] 可选或有默认值；无标记的行不需要改。
+# 风险（原文 Limitations and Risks for Control Plane Nodes）：
+#   - 不健康节点恰是 etcd leader 且其 kubelet 不可用时，自动修复可能失败（leader 迁移依赖 kubelet 代理到本地 etcd）。
+#   - 超时过短或配置错误可能移除多个控制面节点，破坏 etcd quorum，控制面不可用。
+#   - MachineHealthCheck 依赖滚动更新：原来挂载的盘被移除，新机器上换成新盘；确保集群功能和负载不依赖原盘数据。
+# ==============================================================================
+---
+apiVersion: cluster.x-k8s.io/v1beta1
+kind: MachineHealthCheck
+metadata:
+  # [必改] GCP-17。自定名称。
+  name: <control-plane-machinehealthcheck-name>
+  namespace: cpaas-system
+spec:
+  # [必改] CL-16。要检查的集群名（global 侧固定为 global）。
+  clusterName: <cluster-name>
+  # [按需] 原文未说明该字段含义（Cluster API 字段，见 https://cluster-api.sigs.k8s.io/tasks/automated-machine-management/healthchecking）。
+  maxUnhealthy: 1
+  # 只选中控制面 Machine。
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/control-plane: ""
+  # [按需] 节点条件满足任一条并持续 timeout 后，Machine 被判为不健康并修复。
+  unhealthyConditions:
+    - type: Ready
+      status: Unknown
+      timeout: 600s
+    - type: Ready
+      status: "False"
+      timeout: 600s

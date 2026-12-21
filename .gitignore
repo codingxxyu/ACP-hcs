@@ -1,0 +1,20 @@
+# 真实凭据：只提交 *.env.example
+*.env
+!*.env.example
+
+# kubeconfig 与私钥、证书
+kubeconfig
+*.kubeconfig
+*.key
+*.p12
+*.pfx
+
+# ac 安装目录输出（见 global/README.md 步骤 3）
+**/manifests/
+**/output/
+**/logs/
+*-install/
+
+# macOS / Office
+.DS_Store
+~$*

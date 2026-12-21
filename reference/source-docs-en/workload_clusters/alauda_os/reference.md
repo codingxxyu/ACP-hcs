@@ -1,0 +1,91 @@
+---
+title: "Creation Reference"
+product: Alauda Container Platform (ACP)
+version: "4.5"
+source: https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/reference.html
+repo: https://github.com/alauda/acp-docs@release-4.5 (593f4f9)
+retrieved: 2026-12-04
+---
+
+# Creation Reference
+
+This page describes what every provider shares when you create a workload cluster with `ac adm alpha cluster create`. Each provider's creation page links here.
+
+## Common `install-config.yaml` Fields \{#install-config}
+
+The file has four parts:
+
+- `cluster`: the name, network, keys, and encryption.
+- `provider.<name>`: the infrastructure of one provider.
+- `controlPlane` and `computes`: the node groups.
+- `credentialRef`: the infrastructure credential.
+
+The following structure shows only the fields that every provider uses. It is not a complete file. To write your file, start from the template of your provider instead. The template adds the fields of that provider, such as the Cluster Endpoint and the node network and disks, and describes them.
+
+`ac` rejects an unknown or misspelled field before it changes anything, and the error names the field path.
+
+Unlike the file of the `global` cluster, this file has no `global` section and no `deployMode`. `ac` rejects both.
+
+```yaml title="install-config.yaml (common structure)"
+cluster:
+  clusterName: <cluster-name> # [!code callout]
+  sshKeys: # [!code callout]
+    - <ssh-public-key>
+  # [!code callout]
+  # registrySecretRef:
+  #   name: <registry-secret-name>
+  #   namespace: cpaas-system
+  # [!code callout]
+  # encryptionProviderConfig: <encryption-key>
+  ntpServers: [] # [!code callout]
+  network:
+    podCIDR: 10.199.0.0/16 # [!code callout]
+    serviceCIDR: 10.96.0.0/12 # [!code callout]
+    kubeOVN:
+      joinCIDR: 100.64.0.0/16 # [!code callout]
+
+provider:
+  <provider-name>: {} # [!code callout]
+
+controlPlane:
+  replicas: 3 # [!code callout]
+  <provider-name>: {} # [!code callout]
+
+computes:
+  - name: worker # [!code callout]
+    replicas: 3 # [!code callout]
+    <provider-name>: {}
+
+credentialRef: # [!code callout]
+  name: <credential-secret-name>
+  namespace: cpaas-system
+```
+
+<table className="field-table">
+  <thead>
+    <tr><th>#</th><th>Field</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr><td></td><td><code>cluster</code></td><td><span className="field-meta">Required · `object`</span>Cluster-wide settings that do not depend on the provider.</td></tr>
+    <tr><td>1</td><td><code>cluster.<wbr />clusterName</code></td><td><span className="field-meta">Required · `string`</span>A DNS-1123 subdomain of at most 63 characters. It must not be `global` and must not start with `global-`. The `Cluster` object and the provider's cluster object take this name. Every other rendered object is prefixed with `<cluster-name>-`.</td></tr>
+    <tr><td>2</td><td><code>cluster.<wbr />sshKeys</code></td><td><span className="field-meta">Required · `[]string`</span>The SSH public keys of the `boot` user on every node. Use them to log in to the nodes.</td></tr>
+    <tr><td>3</td><td><code>cluster.<wbr />registrySecretRef</code></td><td><span className="field-meta">Optional · `object` · Default: the registry of the `global` cluster</span>Selects a registry other than the one of the `global` cluster. This requires platform v4.4.0 or later. `name`: at most 63 characters. `namespace`: `cpaas-system`, the default and the only accepted value. The Secret must be labeled `capi.cpaas.io/provider=registry-credential`. It must have a `registry` key, which holds the address without a scheme or `/v2/`. The optional `username` and `password` keys must be set together. See [Choose the Image Registry for a Workload Cluster](./prepare/workload-cluster-image-registry.mdx).</td></tr>
+    <tr><td>4</td><td><code>cluster.<wbr />encryptionProviderConfig</code></td><td><span className="field-meta">Optional · `string` · Default: generated</span>The base64 encoding of a 16, 24, or 32 byte aescbc key, not a configuration file. The key encrypts Secrets at rest in the API server of the cluster. A generated key is kept only in `<install-dir>/manifests/`. Keep that directory, because rendering again without it generates a new key.</td></tr>
+    <tr><td>5</td><td><code>cluster.<wbr />ntpServers</code></td><td><span className="field-meta">Optional · `[]string` · Default: `[]`</span>The NTP servers of the nodes. They are written into the `chronyd` configuration and take precedence over the sources in the image. When the list is empty, the time configuration of the image applies.</td></tr>
+    <tr><td></td><td><code>cluster.<wbr />network</code></td><td><span className="field-meta">Conditional · `object`</span>The cluster network. Required on VMware vSphere, Huawei DCS, and Bare Metal, which need `loadBalancer`. On Huawei Cloud Stack, `loadBalancer` is not allowed and the three CIDRs have defaults, so you can leave the section out. Besides the rules in each row, none of the three CIDRs may overlap the host network or the CIDRs of other clusters on the same `global` cluster.</td></tr>
+    <tr><td>6</td><td><code>cluster.<wbr />network.<wbr />podCIDR</code></td><td><span className="field-meta">Optional · `string` · Default: `10.199.0.0/16`</span>The Pod CIDR. It must not overlap the Service CIDR or the join CIDR.</td></tr>
+    <tr><td>7</td><td><code>cluster.<wbr />network.<wbr />serviceCIDR</code></td><td><span className="field-meta">Optional · `string` · Default: `10.96.0.0/12`</span>The Service CIDR. It must not overlap the Pod CIDR or the join CIDR.</td></tr>
+    <tr><td>8</td><td><code>cluster.<wbr />network.<wbr />kubeOVN.<wbr />joinCIDR</code></td><td><span className="field-meta">Optional · `string` · Default: `100.64.0.0/16`</span>The Kube-OVN join CIDR. It must not overlap the Pod CIDR or the Service CIDR.</td></tr>
+    <tr><td></td><td><code>provider</code></td><td><span className="field-meta">Conditional · `object`</span>The provider settings, under a key named after the provider. Required on VMware vSphere, Huawei DCS, and Huawei Cloud Stack. Leave it out on Bare Metal, which rejects it.</td></tr>
+    <tr><td>9</td><td><code>provider.<wbr />&lt;provider-name&gt;</code></td><td><span className="field-meta">Conditional · `object`</span>The infrastructure of the provider: `vsphere`, `dcs`, or `hcs`. See the creation page of the provider. Bare Metal rejects this field, because a Bare Metal workload cluster has no `provider` section.</td></tr>
+    <tr><td></td><td><code>controlPlane</code></td><td><span className="field-meta">Required · `object`</span>The control plane node group.</td></tr>
+    <tr><td>10</td><td><code>controlPlane.<wbr />replicas</code></td><td><span className="field-meta">Required · `integer`</span>`1`, or an odd number of `3` or more, for the stacked etcd. A single node is for testing and cannot be upgraded.</td></tr>
+    <tr><td>11</td><td><code>controlPlane.<wbr />&lt;provider-name&gt;</code></td><td><span className="field-meta">Conditional · `object`</span>The node group fields of the provider. The same fields appear in `computes[]`. Whether this field is required depends on the provider; see its template.</td></tr>
+    <tr><td></td><td><code>computes[]</code></td><td><span className="field-meta">Optional · `[]object` · Default: `[]`</span>The worker node groups, one entry per group.</td></tr>
+    <tr><td>12</td><td><code>computes[].<wbr />name</code></td><td><span className="field-meta">Required · `string`</span>A DNS-1123 label that is unique among the groups. `control-plane` is reserved.</td></tr>
+    <tr><td>13</td><td><code>computes[].<wbr />replicas</code></td><td><span className="field-meta">Optional · `integer` · Default: `0`</span>The number of nodes in the group. It must not be negative.</td></tr>
+    <tr><td>14</td><td><code>credentialRef</code></td><td><span className="field-meta">Conditional · `object`</span>The Secret that holds the infrastructure credential. You create it before you run `create`. `ac` does not render or delete it. On VMware vSphere, the provider deletes it together with the cluster; see [Delete a Cluster](./vmware-vsphere/deleting.mdx). `name`: the Secret name. `namespace`: `cpaas-system`, the default and the only accepted value. Required on Huawei DCS, Huawei Cloud Stack, and VMware vSphere, whose prerequisites list the keys of the Secret. Bare Metal rejects this field.</td></tr>
+  </tbody>
+</table>
+
+`computes` is optional. Without it, the cluster runs on its control plane nodes alone.

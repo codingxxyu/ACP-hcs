@@ -1,0 +1,72 @@
+---
+title: "Overview"
+product: Alauda Container Platform (ACP)
+version: "4.5"
+source: https://docs.alauda.io/container_platform/4.5/install/overview.html
+repo: https://github.com/alauda/acp-docs@release-4.5 (593f4f9)
+retrieved: 2026-12-04
+---
+
+# Overview
+
+Use the Install section to plan and complete an ACP 4.5 installation.
+
+The installation deploys ACP Core and the required Aligned Extensions on the `global` cluster. Core provides the platform management plane, cluster management, users and roles, and Extension management frameworks. The required Aligned Extensions provide the Web Console and other platform-facing capabilities. For the platform architecture and definitions of `global` cluster and workload cluster, see [Architecture](../overview/architecture.mdx) and [Glossary](../overview/glossary.mdx).
+
+The Core Package and the Extension packages are separate downloads. Before starting the installer, copy all packages of ACP Common Aligned Extensions into the `plugins/` directory of the extracted Core Package, as described in [Download](./prepare/download.mdx#copy-packages). After the platform installation, publish the Operators of ACP Common Aligned Extensions and the packages of ACP Common Agnostic Extensions with Violet; see [Publish the Common Extensions](./next_steps.mdx#publish_common_extensions). On Alauda OS, ACP CLI (ac) installs the `global` cluster from a temporary bootstrap cluster and installs the providers itself; see [Installing the `global` Cluster](./alauda_os/index.mdx).
+
+> **INFO:**
+>
+ACP Core installation does not support direct installation of the `global` cluster into an existing Kubernetes environment. On a non-Alauda OS, prepare new nodes that meet the hardware, network, storage, and OS requirements before you start installation. On Alauda OS, the installation provisions the `global` cluster nodes through an infrastructure provider; on Bare Metal you supply the hosts.
+
+
+## Installation Scope
+
+The installation provides the platform management plane and the required Aligned Extensions. After the installation is verified, you can create or connect workload clusters and install additional Extensions according to your platform scenario.
+
+The following work is outside this installation flow:
+
+- Creating workload clusters.
+- Connecting existing Kubernetes clusters.
+- Uploading and installing ACP Common Agnostic Extensions.
+- Installing optional Operators or Cluster Plugins.
+- Configuring optional platform capabilities such as storage, monitoring, backup, registry, or identity integrations.
+
+## Choose an Installation Path \{#choose-installation-path}
+
+Choose the path by the operating system that the `global` cluster nodes run:
+
+| Node operating system | Installation path |
+| --- | --- |
+| Alauda OS, provisioned through an infrastructure provider on Huawei DCS, VMware vSphere, Huawei Cloud Stack, or Bare Metal. | [Install on Alauda OS](./alauda_os/index.mdx) |
+| A non-Alauda OS such as Ubuntu or RHEL, on nodes that you prepare. | [Install on Non-Alauda OS](./non_alauda_os/index.mdx) |
+
+## Installation Workflow
+
+The installation follows this high-level path:
+
+1. [Plan](./prepare/planning.mdx). Choose the deployment architecture, confirm decisions that cannot be changed safely after installation, and prepare the machines, addresses, domain name, and certificate that the installation needs. If required, read the Global Cluster Disaster Recovery page for your path before preparing resources: [Alauda OS](./alauda_os/global_dr.mdx) or [non-Alauda OS](./non_alauda_os/global_dr.mdx). DR affects addresses, certificates, load balancing, registry selection, and the consistency of both installations.
+2. [Prepare for installation](./prepare/index.mdx). Complete the shared preparation that applies to your path:
+   - [Download](./prepare/download.mdx). Download the matching Core Package, ACP Common Aligned Extensions, and ACP Common Agnostic Extensions.
+   - [Prepare the external platform image registry](./prepare/external-platform-image-registry.mdx) and upload the complete target-version payload.
+   - If you enable a host firewall on non-Alauda OS nodes, use the [Communication Matrix](./prepare/communication_matrix.mdx) to build the allow rules.
+3. Install the `global` cluster on one of the two paths:
+   - [Install on Alauda OS](./alauda_os/index.mdx). Run a temporary bootstrap cluster on a bootstrap node, upload the provider packages, apply the provider-specific `global` manifest, and trigger the platform installation. This path also covers the optional primary and standby deployment and the removal of the bootstrap cluster.
+   - [Install on Non-Alauda OS](./non_alauda_os/installing.mdx). Meet the requirements in [Prepare Resources](./prepare/planning.mdx#prepare-resources), [Prerequisites](./non_alauda_os/prerequisites.mdx), and [Node Preprocessing](./non_alauda_os/node_preprocessing.mdx). Then extract the Core Package, stage the required packages, start the installer, and complete the Web UI workflow. Use [Installer Parameters](./non_alauda_os/installer-parameters.mdx) while reviewing the values entered in the installer. If the installer stalls or validation fails, use [Installation Troubleshooting](./non_alauda_os/troubleshooting.mdx).
+4. [Validation](./validation.mdx). Accept the installation only after the Web UI, Core, required Aligned Extensions, image source, artifacts, and Pods are healthy.
+5. [Next Steps](./next_steps.mdx). Publish the Common Extensions, install the Product Docs plugin, and continue with scenario-specific configuration.
+
+The Customer Portal is the official source for ACP installation packages. For download requirements and package architecture options, see [Download](./prepare/download.mdx).
+
+> **SEPARATE DOWNLOADS:**
+>
+The Core Package does not contain the Aligned Extension packages. Download them separately and copy all of them into the `plugins/` directory of the extracted Core Package before starting the installer; see [Download](./prepare/download.mdx#copy-packages).
+
+
+## Related Documentation
+
+- [Architecture](../overview/architecture.mdx)
+- [Glossary](../overview/glossary.mdx)
+- [Kubernetes Support Matrix](../overview/kubernetes-support-matrix.mdx)
+- [Disk Configuration Requirements](../configure/scalability/disk_configuration.mdx)
+- [Extend](../extend/index.mdx)

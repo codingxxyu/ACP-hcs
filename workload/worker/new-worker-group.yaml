@@ -1,0 +1,198 @@
+# ==============================================================================
+# 文件：workload/worker/new-worker-group.yaml
+# 用途：集群运行后新增一个 worker 节点组（需要独立地址、flavor 或可用区时）。部署时不需要本文件。
+#       包含四个对象：HCSMachineConfigPool、HCSMachineTemplate、KubeadmConfigTemplate、MachineDeployment。
+# 来源：Manage Nodes on Huawei Cloud Stack 的 "Adding a Worker Node Group" 第 3 步 new-worker-group.yaml（逐字，
+#       去掉了文档列表的整体缩进）
+#   https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/huawei-cloud-stack.html#add-worker-node-group
+# retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）
+# 名称：用 ac 创建的集群，已有节点组对象名为 <cluster-name>-<group>、<cluster-name>-<group>-config。
+#
+# 放在哪里：任一已 ac login 到平台的机器；对象创建在 global 集群的 cpaas-system 中。
+# 怎么用（原文命令，完整步骤见 workload/worker/README.md「新增 worker 节点组」）：
+#   1. 子网必须已在 HCSCluster.spec.network.subnets 中，否则先 patch HCSCluster。
+#   2. 读取已有组的值：
+#      ac config use-cluster global
+#      ac -n cpaas-system get machinedeployment <cluster-name>-<group> \
+#        -o jsonpath='{.spec.template.spec.version}{"\n"}{.spec.template.spec.infrastructureRef.name}{"\n"}{.spec.template.spec.bootstrap.configRef.name}{"\n"}'
+#      ac -n cpaas-system get hcsmachinetemplate <machine-template-name> -o yaml
+#      ac -n cpaas-system get kubeadmconfigtemplate <bootstrap-template-name> -o yaml
+#   3. 填写本文件后：
+#      ac config use-cluster global
+#      ac apply -f new-worker-group.yaml
+#      ac -n cpaas-system get machines.cluster.x-k8s.io \
+#        -l cluster.x-k8s.io/deployment-name=<cluster-name>-<new-group> -w
+#   ac adm alpha cluster destroy 只删除 ac 渲染的对象；本文件创建的对象需自行删除。
+#
+# 使用前必改（右侧为 docs/02-environment-plan.md 中的行名）：
+#   <cluster-name>                      CL-11（业务集群名）
+#   <new-group>                         WW-18  新节点组名（DNS-1123 label，未被其他组使用；control-plane 为保留名）
+#   <replicas>                          WW-19
+#   <worker-hostname-1> <worker-ip-1>   WW-20  每个节点一个池条目，按 replicas 补齐
+#   <subnet-name>                       WW-21
+#   <disk-type>                         WW-22
+#   <vm-image-name>                     WW-23
+#   <instance-flavor>                   WW-24
+#   <availability-zone>                 WW-25
+#   <ssh-public-key>                    WW-26
+#   <kubernetes-version>                WW-27
+#
+# 标记：[必改] 环境相关、必须替换；[按需] 可选或有默认值；无标记的行不需要改。
+# 原文不一致（保留）：原文说明 Kubernetes 1.35 及以上的 kubelet 配置补丁需要
+#   "imagePullCredentialsVerificationPolicy": "NeverVerify"（更早版本不接受该字段），但下方原文示例的补丁没有这一项；
+#   ACP 4.5 对应 Kubernetes 1.36。原文规则：<bootstrap-template-name> 中与示例不同的字段以它为准，
+#   所以 KubeadmConfigTemplate 以第 2 步读出的已有 bootstrap 模板为准，不要直接照抄示例。
+# ==============================================================================
+
+# ---------- 1/4 HCSMachineConfigPool：每个节点的主机名、网卡与 IP、持久盘 ----------
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: HCSMachineConfigPool
+metadata:
+  labels:
+    # [必改] CL-11（业务集群名）
+    cluster.x-k8s.io/cluster-name: <cluster-name>
+  # [必改] CL-11（业务集群名） / WW-18
+  name: <cluster-name>-<new-group>
+  namespace: cpaas-system
+spec:
+  # [必改] 至少 replicas 个条目，每节点一个；主机名和地址不能与其他池重复。原文示例只写了 1 个条目，按 replicas 补齐，
+  #   每个条目都重复写 persistentDisks。
+  configs:
+  # [必改] WW-20
+  - hostname: <worker-hostname-1>
+    networks:
+    # [必改] WW-21 / WW-20。子网必须已在 HCSCluster.spec.network.subnets 中。subnetName 与 subnetId 二选一。
+    - subnetName: <subnet-name>
+      ipAddress: <worker-ip-1>
+    # [按需] 持久盘在节点创建前规划好；provider 接受后 slot、size、type、format、mountPath 不能再改。
+    #   /var/cpaas 放在这里，不要放在 HCSMachineTemplate 的 dataVolumes[]。type 为 [必改] WW-22。
+    persistentDisks:
+    - slot: 0
+      size: 100
+      type: <disk-type>
+      mountPath: /var/cpaas
+      format: xfs
+---
+# ---------- 2/4 HCSMachineTemplate：镜像、flavor、可用区、系统盘、ephemeral 数据盘 ----------
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: HCSMachineTemplate
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: <cluster-name>
+  name: <cluster-name>-<new-group>
+  namespace: cpaas-system
+spec:
+  template:
+    spec:
+      # [必改] WW-23。取自 <machine-template-name>，保证镜像与 <kubernetes-version> 匹配。
+      imageName: <vm-image-name>
+      # [必改] WW-24 / WW-25。API 值，不是租户界面显示名；组内所有 worker 用这一个可用区。
+      flavorName: <instance-flavor>
+      availabilityZone: <availability-zone>
+      # 指向 1/4 的池。
+      configPoolRef:
+        name: <cluster-name>-<new-group>
+      # [按需] 系统盘大小；type 为 [必改] WW-22。
+      rootVolume:
+        type: <disk-type>
+        size: 100
+      # [按需] 随实例重建的数据盘（替换时不保留）。不要设置 providerID 或 serverId。
+      dataVolumes:
+      - size: 100
+        type: <disk-type>
+        mountPath: /var/lib/containerd
+        format: xfs
+      - size: 100
+        type: <disk-type>
+        mountPath: /var/lib/kubelet
+        format: xfs
+---
+# ---------- 3/4 KubeadmConfigTemplate：节点加入时的引导配置 ----------
+# 以已有组的 <bootstrap-template-name> 为准（见文件头「原文不一致」）。
+# files[].content 是多行字符串，不要在其中加注释，否则会写入节点上的文件。
+apiVersion: bootstrap.cluster.x-k8s.io/v1beta1
+kind: KubeadmConfigTemplate
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: <cluster-name>
+  name: <cluster-name>-<new-group>-config
+  namespace: cpaas-system
+spec:
+  template:
+    spec:
+      files:
+      # kubelet 配置补丁文件。修改时保留已有条目（包括证书路径），只改需要的部分。
+      - content: |
+          {
+            "apiVersion": "kubelet.config.k8s.io/v1beta1",
+            "kind": "KubeletConfiguration",
+            "protectKernelDefaults": true,
+            "staticPodPath": null,
+            "streamingConnectionIdleTimeout": "5m",
+            "tlsCertFile": "/etc/kubernetes/pki/kubelet.crt",
+            "tlsPrivateKeyFile": "/etc/kubernetes/pki/kubelet.key"
+          }
+        owner: root:root
+        path: /etc/kubernetes/patches/kubeletconfiguration0+strategic.json
+        permissions: "0644"
+      joinConfiguration:
+        nodeRegistration:
+          kubeletExtraArgs:
+            protect-kernel-defaults: "true"
+            volume-plugin-dir: /opt/libexec/kubernetes/kubelet-plugins/volume/exec/
+        patches:
+          directory: /etc/kubernetes/patches
+      postKubeadmCommands:
+      - chmod 600 /var/lib/kubelet/config.yaml
+      # [必改] WW-26。节点 boot 用户的 SSH 公钥。
+      users:
+      - name: boot
+        sshAuthorizedKeys:
+        - <ssh-public-key>
+---
+# ---------- 4/4 MachineDeployment：节点组副本数与滚动策略 ----------
+apiVersion: cluster.x-k8s.io/v1beta1
+kind: MachineDeployment
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: <cluster-name>
+  name: <cluster-name>-<new-group>
+  namespace: cpaas-system
+spec:
+  clusterName: <cluster-name>
+  # [必改] WW-19。不能超过 1/4 池中的条目数。
+  replicas: <replicas>
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: <cluster-name>
+      pool.name: <cluster-name>-<new-group>
+  # 池中有持久盘的 MachineDeployment 保持 maxSurge: 0（逐台替换，替换节点接管被替换节点的盘）。
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: <cluster-name>
+        pool.name: <cluster-name>-<new-group>
+    spec:
+      clusterName: <cluster-name>
+      # [必改] WW-27。第 2 步读出的版本；不要改成其他版本。
+      version: <kubernetes-version>
+      nodeDeletionTimeout: 5m
+      nodeDrainTimeout: 1m
+      # 指向 3/4。
+      bootstrap:
+        configRef:
+          apiVersion: bootstrap.cluster.x-k8s.io/v1beta1
+          kind: KubeadmConfigTemplate
+          name: <cluster-name>-<new-group>-config
+          namespace: cpaas-system
+      # 指向 2/4。
+      infrastructureRef:
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+        kind: HCSMachineTemplate
+        name: <cluster-name>-<new-group>
+        namespace: cpaas-system
