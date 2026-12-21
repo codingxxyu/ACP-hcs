@@ -10,7 +10,7 @@
 #     https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html
 # retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）；2026-12-22 按 4.5.1 核对。
 #   4.5.1 模板字段结构与 4.5 一致；相对 4.5.0 仅更新 Kubernetes/containerd/etcd 版本
-#   （v1.36.4-acp.4 / 2.2.10-9 / v3.6.13-acp.6），见 README「4.5.1 变更」。
+#   （v1.36.4-acp.4 / 2.2.10-9 / v3.6.13-acp.6），见顶层 README「版本对照」。
 # 与原文的差异：删除了文档站标记 "# [!code callout]"；中文注释为本仓库新增；原文中被注释掉的 YAML 保持原样。
 #
 # 放在哪里：任一已用平台管理员 ac login 的机器上，为该集群新建的 <install-dir>/install-config.yaml；
@@ -22,7 +22,7 @@
 #   ac adm alpha cluster status --cluster <cluster-name>
 #   （只渲染不应用：ac adm alpha cluster manifests，使用相同的 --dir 和 --provider；等待全部阶段：加 --wait）
 #
-# 使用前必改（右侧为 docs/02-environment-plan.md 中的行名）：
+# 使用前必改（右侧为 workload/README.md「环境参数表」中的行名）：
 #   <cluster-name>                             CL-11   业务集群名
 #   <ssh-public-key>                           CL-12   业务集群节点 SSH 公钥
 #   <image-name>                               HCS-08  业务集群镜像名
@@ -114,7 +114,7 @@ provider:
       sizeGiB: <root-disk-gib>
     # (7) [按需] HCS-16。默认 SSD。数据盘和持久盘的 EVS 类型。
     diskType: SSD
-    # (8) [按需] WCP-03。默认启用、soft-anti-affinity。规则同 global，见 workload/control-plane/README.md。
+    # (8) [按需] WCP-03。默认启用、soft-anti-affinity。规则同 global，见 workload/README.md「部署后运维 · 控制面高可用」。
     # controlPlaneHA:
     #   enabled: true
     #   policy: soft-anti-affinity

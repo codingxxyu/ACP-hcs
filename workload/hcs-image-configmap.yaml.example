@@ -12,7 +12,7 @@
 #   ac config use-cluster global
 #   ac apply -f hcs-image-configmap.yaml
 #
-# 使用前必改（右侧为 docs/02-environment-plan.md 中「image ConfigMap」的行名）：
+# 使用前必改（右侧为 workload/README.md「环境参数表」中「image ConfigMap」的行名）：
 #   <os>                 IMG-01  OS 变体：m55 / ko / ku（镜像名的一部分）
 #   <arch-in-name>       IMG-02  x86-64 或 aarch64（名称中 x86_64 写作 x86-64）
 #   <acp-version>        IMG-03  该 ACP 版本，如 v4.5.1

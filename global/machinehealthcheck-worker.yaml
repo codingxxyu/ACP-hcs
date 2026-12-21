@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：global/worker/machinehealthcheck-worker.yaml
+# 文件：global/machinehealthcheck-worker.yaml
 # 用途：worker 节点（集群所有 MachineDeployment 的 Machine）的 MachineHealthCheck。节点 Ready 条件为 Unknown 或 False
 #       持续超过 timeout 后，Cluster API 修复该 Machine（默认创建新 Machine 替换）。
 # 来源：Configure a MachineHealthCheck 的 "Configure a MachineHealthCheck For a MachineDeployment" 代码块（逐字）
@@ -11,7 +11,7 @@
 #   用于 global 集群自身时，原文前提还要求：基础设施 provider 和 Cluster Bootstrap Provider 已装在 global 上
 #   （用 ac 安装在 HCS 上的 global 已具备）。
 #
-# 使用前必改（右侧为 docs/02-environment-plan.md 中的行名）：
+# 使用前必改（右侧为 global/README.md「环境参数表」中的行名）：
 #   <machinehealthcheck-name>   GW-17
 #   <cluster-name>              CL-16（global 侧固定为 global）
 #
