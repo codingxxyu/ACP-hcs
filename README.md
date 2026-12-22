@@ -15,6 +15,7 @@
 ```text
 .
 ├── README.md                    本页
+├── delivery-checklist.md        交付检查单 + 部署流程总览（交付前先看，逐项确认客户环境）
 ├── .gitignore                   忽略真实凭据、kubeconfig、私钥、安装目录输出
 ├── global/                      先部署这一套
 │   ├── README.md                global 集群完整部署文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
@@ -40,8 +41,10 @@
 
 | 步骤 | 做什么 | 文档 |
 |---|---|---|
+| 0 交付准备 | 环境检查单逐项确认（账号权限、配额、网络、镜像仓库、bootstrap 节点、负载规划）→ 填两份环境参数表 → 下载安装包 | [delivery-checklist.md](delivery-checklist.md) |
 | 1 global | 前置条件 → 填环境参数表 → bootstrap 节点 → 解压安装包 → 建安装目录 → 填 `install-config.yaml` → `global create` → 监控 8 个阶段 → 验证 → 备份安装目录 | [global/README.md](global/README.md) |
 | 2 workload | 前提（global 已部署）→ 填环境参数表 → 凭据 Secret → image ConfigMap → 镜像仓库 → 填 `install-config.yaml` → `cluster create` → 监控 4 个阶段 → 验证 → 保留安装目录 | [workload/README.md](workload/README.md) |
+| 3 平台收尾与验收 | 扩展包发布、镜像登记 → 备份归档 → 演示/培训 | [delivery-checklist.md](delivery-checklist.md) |
 
 ## 重要提示
 
