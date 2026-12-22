@@ -64,7 +64,7 @@
 - [ ] 集群网络：Alauda OS 默认 `podCIDR: 10.199.0.0/16`、`serviceCIDR: 10.96.0.0/12`、`joinCIDR: 100.64.0.0/16`；三者互不重叠，且不与主机网络、同一 `global` 下其他集群的 CIDR 重叠（NET-30 ~ NET-32）。与 `global` 的默认值相同时两个集群的 CIDR 相同；原文是否要求与 `global` 自身错开未单独说明，规划时按不重叠处理最稳妥。
 - [ ] 控制面 3 个节点。只有一个控制面节点的集群仅用于测试，不能升级（WCP-01）。
 - [ ] 镜像仓库方式：继承 `global` 的仓库（默认），或专用仓库（REG-04 / REG-05）。创建后不能更换。
-- [ ] 如需专用节点池（监控、日志、ingress），按 Infra Nodes 文档规划角色标签和污点，`install-config.yaml` 不设置它们。
+- [ ] 如需专用节点池（监控、日志、ingress），按 [Infra Nodes](https://docs.alauda.io/container_platform/4.5/configure/nodes/node_planning.html#create-infra-nodes-alauda-os) 文档规划角色标签和污点，`install-config.yaml` 不设置它们。
 
 ### 1.2 HCS 侧通用条件
 
@@ -100,10 +100,8 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 ### 1.4 业务集群额外需要
 
-- [ ] **Provider**：`global` 上已安装 Alauda Container Platform Cluster Bootstrap Provider 和 Alauda Container Platform Infrastructure Provider for Huawei Cloud Stack。用 `ac` 安装在 HCS 上的 `global` 已具备两者。
 - [ ] **HCS 凭据 Secret**：在 `global` 的 `cpaas-system` 中创建（第 3 节步骤 1，CL-15）。
 - [ ] **image ConfigMap**：每个上传到 HCS 的镜像都在 `global` 上登记一个 image ConfigMap。创建集群不读取它，但以后平台升级只能从这些 ConfigMap 找到各 Kubernetes 版本的镜像，缺少时升级找不到镜像（第 3 节步骤 2）。
-- [ ] **镜像仓库选择**：继承 `global` 的仓库（默认），或专用仓库（REG-04、REG-05）。创建后不能更换。
 - [ ] **网络**：`global` 节点能访问业务集群 VIP 的 `6443`、`11780`。
 
 ## 2. 环境参数表（部署前填写）
@@ -285,29 +283,7 @@ ac -n cpaas-system get secret <credential-secret-name>
 1. 复制 `hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
 2. 先执行 `ac config use-cluster global`，再 `ac apply -f hcs-image-configmap.yaml`。每种架构一个 ConfigMap。
 
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: hcs-vm-template-<os>-<arch-in-name>-v<acp-version>   # 如 hcs-vm-template-m55-x86-64-v4.5.1
-  namespace: cpaas-system
-  labels:
-    cpaas.io/hcs-vm-template: "<image-name>"                 # 值 = HCS 中的镜像名
-    cpaas.io/distribution-version: "v<acp-version>"
-data:
-  kubernetesVersion: "<kubernetes-version>"                  # 4.5.1 = v1.36.4-acp.4
-  etcdTag: "<etcd-tag>"                                      # 4.5.1 = v3.6.13-acp.6
-  architecture: "<architecture>"                             # x86_64 或 aarch64
-```
-
-| 项目 | 内容 |
-|---|---|
-| 记录的内容 | 镜像名；制作镜像所用 Alauda OS 镜像的 ACP 版本；该 ACP 版本的 Kubernetes 版本和 etcd tag；架构 |
-| 标签 | `cpaas.io/hcs-vm-template`（值 = HCS 中的镜像名）、`cpaas.io/distribution-version`（ACP 版本） |
-| 名称 | `hcs-vm-template-<os>-<arch-in-name>-v<acp-version>`，名称中 `x86_64` 写作 `x86-64` |
-| 占位符 | `<os>`（`m55`/`ko`/`ku`）；`<acp-version>`（如 `v4.5.1`）；`<kubernetes-version>`、`<etcd-tag>` 取自 Version Mapping（4.5.1 = v1.36.4-acp.4 / v3.6.13-acp.6）；`<architecture>` 为 `x86_64` 或 `aarch64` |
-| 数量规则 | 每个镜像一个；每种架构一个；每个 ACP 版本每种架构只登记一个镜像；保留早期 ACP 版本的 ConfigMap |
-| 混合架构 | 混合 x86_64 与 aarch64 节点池的集群，每个 image ConfigMap 都必须设置 `architecture` |
+规则：每个镜像一个、每种架构一个、每个 ACP 版本每种架构只登记一个，保留早期 ACP 版本的 ConfigMap；名称 `hcs-vm-template-<os>-<arch-in-name>-v<acp-version>`（名称中 `x86_64` 写作 `x86-64`）；label `cpaas.io/hcs-vm-template` 的值必须等于 HCS 中的镜像名；混合 x86_64 与 aarch64 节点池的集群，每个 ConfigMap 都必须设置 `architecture`。
 
 `global` 自身使用的镜像（HCS-07）：该要求写在业务集群前置条件页，`global` 的安装页没有提到。按「每个 HCS 集群都需要」理解，`global` 的镜像也应登记（推断，原文未对 `global` 单独说明）。HCS-07 与 HCS-08 是同一个镜像时只登记一次。
 
@@ -458,52 +434,18 @@ ac adm alpha cluster wait-for install-complete --cluster <cluster-name>   # wait
 
 ## 4. install-config.yaml 改值说明
 
-「取值来源」列为第 2 节环境参数表中的行名，「(n)」为原文模板编号。与 `global` 的文件不同：没有 `global` 段、`deployMode` 和 `provider.hcs.credential`。
+每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [install-config.yaml](install-config.yaml) 的行注释中，填写时以注释为准。与 `global` 的文件不同：没有 `global` 段、`deployMode` 和 `provider.hcs.credential`。跨字段规则汇总：
 
-### 通用与 provider.hcs
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `cluster.clusterName` | 必改 | DNS-1123 subdomain，最多 63 字符；不能是 `global`，不能以 `global-` 开头。`Cluster` 和 `HCSCluster` 用此名，其他对象以 `<cluster-name>-` 为前缀 | [CL-11](#平台与集群) |
-| `cluster.sshKeys` | 必改 | 所有节点 `boot` 用户的 SSH 公钥 | CL-12 |
-| `cluster.registrySecretRef` | 按需 | 选择专用仓库，需平台 v4.4.0+；`name` 最多 63 字符；`namespace` 只能是 `cpaas-system`；默认用 `global` 的仓库 | [REG-04 / REG-05](#镜像仓库) |
-| `cluster.encryptionProviderConfig` | 按需 | 16/24/32 字节 aescbc 密钥的 base64；默认生成且只保存在 `<install-dir>/manifests/` | CL-14 |
-| `cluster.ntpServers` | 按需 | 写入 `chronyd`，优先于镜像中的时间源 | CL-13 |
-| `cluster.network.podCIDR` / `serviceCIDR` / `kubeOVN.joinCIDR` | 按需 | 默认 `10.199.0.0/16` / `10.96.0.0/12` / `100.64.0.0/16`；三者互不重叠，且不与主机网络或同一 `global` 下其他集群的 CIDR 重叠；不允许 `loadBalancer` | [NET-30 ~ NET-32](#网络) |
-| `provider.hcs.imageName` (1) | 必改 | 必须携带 `ac` 将安装的 Kubernetes 版本；Alauda OS 版本与 ACP 版本匹配 | [HCS-08](#hcs-平台) |
-| `provider.hcs.flavorName` (2) | 必改 | 默认 flavor（API 名称）；`cpuCore`、`memoryGiB` 被拒绝 | HCS-10 |
-| `provider.hcs.availabilityZone` (3) | 按需 | 默认 HCS 报告的第一个可用区 | HCS-12 |
-| `provider.hcs.network` (4) | 必改 | `vpcName`、`securityGroupName` 全局生效；`subnetName` 为主网卡默认子网；所有子网必须属于该 VPC | NET-21 ~ NET-23 |
-| `provider.hcs.elb` (5) | 必改 | 同 `global`；不要设置 `vipDomainName`。详见 [控制面 ELB 与 VIP](#控制面-elb-与-vip) | NET-24 ~ NET-29 |
-| `provider.hcs.rootDisk` (6) | 必改 | `type` 默认 `SSD`；`sizeGiB` 大于 0 | HCS-14 |
-| `provider.hcs.diskType` (7) | 按需 | 默认 `SSD` | HCS-16 |
-| `provider.hcs.controlPlaneHA` (8) | 按需 | 默认启用、`soft-anti-affinity` | WCP-03 |
-| `credentialRef.name` / `namespace` | 必改 / 不改 | 步骤 1 的 Secret 名；`namespace` 只能是 `cpaas-system`；`ac` 不渲染也不删除它 | CL-15 |
-
-### 控制面 controlPlane
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `controlPlane.replicas` | 按需 | `1` 或 `3` 及以上奇数；单节点仅测试、不能升级 | [WCP-01](#workload-控制面) |
-| `controlPlane.hcs` (9) | 按需 | 覆盖 `flavorName`、`availabilityZone`、`rootDisk`、`subnetName`；组内 `rootDisk` 需同时写 `type` 和 `sizeGiB` | WCP-04 ~ WCP-07 |
-| `controlPlane.network.additions` (10)(11) | 按需 | 附加网卡，按顺序对应 `hosts[].additionalIps`；`gateway`、`dns`、`mask` 被拒绝 | WCP-12 |
-| `controlPlane.disks.ephemeral` (12) | 按需（只改大小） | `var-lib-containerd`、`var-lib-kubelet`、`var-lib-etcd`，随实例重建 | WCP-08 |
-| `controlPlane.disks.persistent` (13) | 按需（只改大小） | `var-cpaas`，实例替换时保留；新建 EVS 时 `10`–`32768` | WCP-09 |
-| `controlPlane.disks.rawDisks` (14) | 按需 | 供 TopoLVM 的裸块卷；其他磁盘名被拒绝 | WCP-10 |
-| `controlPlane.disks.hcs.type` (15) | 按需 | 覆盖 `provider.hcs.diskType` | WCP-11 |
-| `controlPlane.hosts` (16) | 必改 | 每节点一项，至少 `replicas` 项；主机名规则见 [主机名](#主机名) | WCP-13 ~ WCP-16 |
-
-### Worker computes
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `computes[].name` | 按需 | DNS-1123 label，组间唯一；`control-plane` 保留；渲染对象名为 `<cluster-name>-<name>` | [WW-01](#workload-worker) |
-| `computes[].replicas` | 按需 | 默认 `0`，不能为负 | WW-02 |
-| `computes[].hcs` | 按需 | 节点组覆盖，规则同 `controlPlane.hcs` | WW-04 ~ WW-07 |
-| `computes[].network.additions` | 按需 | 同控制面 | WW-12 |
-| `computes[].disks.ephemeral` (17) | 按需（只改大小） | 没有 `var-lib-etcd` | WW-08 |
-| `computes[].disks.persistent` / `rawDisks` / `hcs.type` | 按需 | 同控制面 | WW-09 ~ WW-11 |
-| `computes[].hosts` | 必改 | 至少 `replicas` 项；主机名、IP 不能与其他节点组重复 | WW-13 ~ WW-16 |
+- `cluster.clusterName` 渲染为 `Cluster` 和 `HCSCluster` 的名称，其他对象以 `<cluster-name>-` 为前缀。
+- `credentialRef.namespace` 只能是 `cpaas-system`；`ac` 不渲染也不删除该 Secret。
+- `cluster.registrySecretRef`（专用仓库）需平台 v4.4.0+，`namespace` 只能是 `cpaas-system`；创建后不能更换凭据（可更新其中的地址）。
+- `cluster.encryptionProviderConfig` 是 16/24/32 字节 aescbc 密钥的 base64（不是配置文件）；不写则自动生成且只保存在 `<install-dir>/manifests/`。
+- 三个 CIDR 互不重叠，且不与主机网络或同一 `global` 下其他集群的 CIDR 重叠；HCS 上不允许 `loadBalancer`，`cluster.network` 整段可省略。
+- 节点组的 `hcs` 块整体覆盖 `provider.hcs` 同名字段：只保留不同的字段；组内 `rootDisk` 需同时写 `type` 和 `sizeGiB`。
+- `disks.ephemeral` / `persistent` 保留名称、只改 `sizeGiB`；`rawDisks` 的其他磁盘名会被拒绝；新建 EVS 的 `sizeGiB` 为 `10`–`32768`。
+- `network.additions` 按顺序对应每个主机的 `additionalIps`；`hosts` 至少 `replicas` 项，主机名集群内唯一。
+- worker 组没有 `var-lib-etcd`；省略 `computes` 时集群只运行在控制面节点上。
+- `controlPlane` 的字段规则同样适用于每个 `computes[]` 条目；`computes[]` 另有 `name`（DNS-1123 label，渲染对象名为 `<cluster-name>-<name>`）和 `replicas`（默认 `0`，不能为负）。
 
 ### 启用可选拓扑
 
@@ -575,14 +517,7 @@ ac -n cpaas-system get machinedeployment <cluster-name>-worker \
 
 ### 控制面 ELB 与 VIP
 
-字段：`provider.hcs.elb`（原文编号 5）。
-
-| 字段 | 说明 | 规划行 |
-|---|---|---|
-| `vipAddress` | 控制面 VIP，VIP 子网内的 IPv4 | NET-24 |
-| `vipSubnetName` | 可选，默认 `provider.hcs.network.subnetName` | NET-25 |
-| `l4.ips`、`l7.ips` | L4、L7 Hybrid Load Balancing 地址，各恰好 2 个互不相同的 IPv4 | NET-26、NET-28 |
-| `l4.subnetName`、`l7.subnetName` | 可选，默认 `provider.hcs.network.subnetName` | NET-27、NET-29 |
+字段：`provider.hcs.elb`（原文编号 5），各字段与规划行的对应见 [install-config.yaml](install-config.yaml) 行注释和参数表 NET-24 ~ NET-29。
 
 - Provider 为 Kubernetes API server 创建 ELB 并拥有其 VIP，ELB 使用 Hybrid Load Balancing 和 `l4`、`l7` 中的固定地址。集群创建后不要在 provider 创建的 ELB 上关闭 Hybrid Load Balancing。
 - Provider 根据 ELB 设置 Cluster Endpoint。不要设置 `provider.hcs.elb.vipDomainName`。`ac` 不在 `HCSCluster` 中写 `controlPlaneEndpoint`；`cluster.network.loadBalancer` 会被拒绝。
@@ -758,20 +693,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    第一条输出 `<kubernetes-version>`、`<machine-template-name>`、`<bootstrap-template-name>`。
 
-3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**，按下表改值：
-
-   | 占位符 | 对象与字段 | 含义与约束 | 规划行 |
-   |---|---|---|---|
-   | `<cluster-name>` | 所有对象的标签、名称前缀、`clusterName` | 业务集群名 | CL-11 |
-   | `<new-group>` | 各对象 `metadata.name` | DNS-1123 label，未被其他组使用；`control-plane` 保留 | WW-18 |
-   | `<replicas>` | `MachineDeployment.spec.replicas` | 不能超过池中的条目数 | WW-19 |
-   | `<worker-hostname-1>` / `<worker-ip-1>` | `HCSMachineConfigPool.spec.configs[]` | 至少 `replicas` 个条目，主机名和地址不与其他池重复；每个条目都重复写 `persistentDisks` | WW-20 |
-   | `<subnet-name>` | `configs[].networks[].subnetName` | 已在 `HCSCluster <cluster-name>` 的子网列表中；`subnetName` 与 `subnetId` 二选一 | WW-21 |
-   | `<disk-type>` | `persistentDisks[].type`、`rootVolume.type`、`dataVolumes[].type` | `SSD`、`SAS` 或 `SATA` | WW-22 |
-   | `<vm-image-name>` | `HCSMachineTemplate.spec.template.spec.imageName` | 取自 `<machine-template-name>`，与 `<kubernetes-version>` 匹配 | WW-23 |
-   | `<instance-flavor>` / `<availability-zone>` | `.flavorName` / `.availabilityZone` | API 值；组内所有 worker 用同一可用区 | WW-24 / WW-25 |
-   | `<ssh-public-key>` | `KubeadmConfigTemplate` `users[].sshAuthorizedKeys` | 以已有 bootstrap 模板为准 | WW-26 |
-   | `<kubernetes-version>` | `MachineDeployment.spec.template.spec.version` | 第 2 步读出的值 | WW-27 |
+3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**：占位符清单、含义与规划行（WW-18 ~ WW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
 
    - 不要设置 `providerID` 或 `serverId`。`/var/cpaas` 放在 `persistentDisks[]`，不要放在 `dataVolumes[]`。
    - **原文不一致（保留）**：原文说明 Kubernetes 1.35 及以上的 kubelet 配置补丁需要 `"imagePullCredentialsVerificationPolicy": "NeverVerify"`，而原文示例的补丁没有这一项；ACP 4.5 对应 Kubernetes 1.36。`<bootstrap-template-name>` 中与示例不同的字段以它为准，所以 `KubeadmConfigTemplate` 以第 2 步读出的已有模板为准。
@@ -954,8 +876,8 @@ ac describe hcsmachine <machine-name> -n cpaas-system
 | 扩容 / 新增节点组 | 节点加入集群失败 | 镜像与 Kubernetes 版本不匹配、节点不互通、配置池没有未使用条目 | 逐项确认并修正 |
 | 扩容 / 新增节点组 | 机器停在 provisioning | HCS 资源、凭据或权限问题 | 读控制器日志，确认 HCS 资源、凭据和权限 |
 | 新节点 | `hostname` 返回带点全名，或 `hostname -f` 报 `Name or service not known` | 控制器早于 v1.0.1 等 | 查 `/var/log/cloud-init.log`、`/var/lib/cloud/instance/user-data.txt`，确认控制器为 v1.0.1+ |
-| 新增节点组 | 子网不可用 | 子网不在 `HCSCluster.spec.network.subnets` 中 | patch `HCSCluster` 并确认 `SubnetReady` 为 `True`（见 [新增 worker 节点组](#新增-worker-节点组)） |
-| 节点替换 | 因可用区冲突失败 | 已有池管理持久盘把替换实例锁定在该盘的可用区 | 使用与盘一致的可用区，或联系技术支持 |
+
+其余节点运维故障（子网不可用、替换因可用区冲突失败等）的处理见第 6 节对应小节。
 
 ## 参考来源
 

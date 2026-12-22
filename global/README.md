@@ -51,7 +51,8 @@
 
 ### 1.2 安装包与镜像仓库
 
-- [ ] 下载同一版本、同一 CPU 架构的 Core Package、ACP Common Aligned Extensions、ACP Common Agnostic Extensions。
+- [ ] 从 Customer Portal 下载安装包（**Marketplace** > **Batch Download** > **Install**：选 ACP 版本、匹配的架构、两个扩展场景），或用 Violet CLI v4.2.13+（`violet ac login` 后下载，需能访问 Customer Portal）。下载同一版本、同一 CPU 架构的 Core Package、ACP Common Aligned Extensions、ACP Common Agnostic Extensions。
+- [ ] **Agnostic Extensions 不要复制进 `plugins/`**（原文明确）：安装后与 Aligned Extensions 的 Operator 一起通过 Violet 发布（见步骤 9「安装后注意」）。
 - [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。
 
   上传 payload（在 bootstrap 节点上，进入解压出的安装包目录；REGISTRY_ADDRESS 取 REG-01，匿名仓库不设用户名/密码）：
@@ -65,6 +66,17 @@
   ```
 
   上传步骤见 https://docs.alauda.io/container_platform/4.5/install/prepare/external-platform-image-registry.html#prepare-the-target-version-payload 。
+
+- [ ] **无镜像仓库时（离线）**：bootstrap 节点兼作 mirror-registry（平台自带的小型镜像仓库，默认监听 `443`，仅 HTTPS）。从 Customer Portal 的 Core Package 下载页下载 `mirror-registry-<version>.<arch>.tar.gz`，解压后安装：
+
+  ```bash
+  # 凭据文件：第 1 行用户名、第 2 行密码（--auth-file 首次安装必填）
+  ./mirror-registry install --auth-file <credentials-file> \
+    --data-dir /cpaas/registry --listen 8443   # --data-dir 建议 LVM 挂载点；--listen 默认 443
+  ```
+
+  然后向其上传 payload（REG-01 = `<bootstrap-ip>:443`，REG-02/03 = 凭据文件中的用户名/密码），安装后该节点不能回收。其余细节（自签证书、S3 存储等）见 https://docs.alauda.io/container_platform/4.5/install/prepare/mirror-registry.html 。
+
 - [ ] 从 Customer Portal 的 OS 下载页下载本版本发布的 Alauda OS 镜像，按节点架构选择，格式选 `qcow2`。
 
 ### 1.3 bootstrap 节点
@@ -73,7 +85,7 @@
 
 - [ ] **位于 `global` 集群所在 VPC 内**（NET-01）。安装期间它访问控制面 VIP 的 `TCP/6443`；VIP 是该 VPC 内 ELB 的私网地址，其他 VPC 中的 bootstrap 节点访问不到，安装停在第 5 阶段。
 - [ ] 硬件（x86_64 最低）：4 核、8 GB 内存、300 GB 以上磁盘（供解压 Core Package 的目录和 `/var/cpaas` 使用）。arm64 最低 6 核 12 GB，推荐 8 核 16 GB。
-- [ ] 若兼作 mirror-registry：最低 4 核 8 GB、500 GB（300 GB 安装 + 200 GB 仓库数据），推荐 8 核 16 GB；数据目录放在 LVM 上；安装后不能回收。
+- [ ] 若兼作 mirror-registry（安装方法见 1.2「无镜像仓库时」）：最低 4 核 8 GB、500 GB（300 GB 安装 + 200 GB 仓库数据），推荐 8 核 16 GB；数据目录放在 LVM 上；安装后不能回收。
 - [ ] 静态 IP，安装期间不变。
 - [ ] 任意 64 位 Linux，有 Bash 和 `root`，并满足 `setup.sh` 的检查：
   - [ ] 以 `root` 运行 `ac`。
@@ -115,15 +127,7 @@ nc -vz iam-apigateway-proxy.<externalGlobalDomain> 443   # schema 为 http 时�
 | 版本匹配 | 基础设施 provider、Alauda OS 镜像、ACP 版本一致。ACP 4.5 对应 Kubernetes 1.36 |
 | 混合架构 | 同一集群可混合 x86_64 与 aarch64 节点池；此时每个 image ConfigMap 都必须设置 `architecture`（见 [workload/README.md](../workload/README.md) 步骤 2） |
 
-版本对照（取自 Version Mapping；image ConfigMap 的 `<kubernetes-version>` / `<etcd-tag>` 按 4.5.1 列填写）：
-
-| 组件 | 4.5.0 | 4.5.1 |
-|---|---|---|
-| Kubernetes | v1.36.4-acp.3 | v1.36.4-acp.4 |
-| containerd | 2.2.8-3 | 2.2.10-9 |
-| etcd | v3.6.13-acp.5 | v3.6.13-acp.6 |
-
-来源：https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping
+Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README「版本对照」。
 
 ### 1.5 HCS 侧条件
 
@@ -322,7 +326,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 ### 步骤 2. 解压安装包
 
 1. 把 Core Package 上传到 bootstrap 节点并解压。解压出的 `installer/` 目录记为 `<extract-dir>`（EXE-01）。解压命令文档未给出，按安装包实际格式操作。
-2. 把 ACP Common Aligned Extensions 的所有包复制到 `<extract-dir>/plugins/`。
+2. 把 ACP Common Aligned Extensions 的所有包复制到 `<extract-dir>/plugins/`。**不要复制 Agnostic Extensions**（安装后通过 Violet 发布，见步骤 9）。
 3. 如 payload 尚未上传到外部镜像仓库，按 1.2 节从 `<extract-dir>` 上传。
 
 `ac` 位于 `<extract-dir>/res/<arch>/ac`（`<arch>` 为 `amd64` 或 `arm64`），保持原位使用，不需要安装。
@@ -454,7 +458,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 ### 步骤 8. 验证
 
-`create` 返回即安装完成，但部分平台组件还需几分钟才能就绪。原文要求先按 Validation 页面的「Additional Checks for Alauda OS」等待，再按该页面验证平台（https://docs.alauda.io/container_platform/4.5/install/validation.html ）。以下检查取自原文命令（`ac` 代替 `kubectl`）。
+`create` 返回即安装完成，但部分平台组件还需几分钟才能就绪。原文要求先按 Validation 页面的「Additional Checks for Alauda OS」等待，再按该页面验证平台（https://docs.alauda.io/container_platform/4.5/install/validation.html ）。以下检查取自原文命令（`ac` 代替 `kubectl`），在任一能访问平台访问地址的机器上执行。
 
 1. **登录平台并确认两个 provider 已在 `global` 上**（原文第 8 阶段排障命令）：
 
@@ -541,6 +545,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 安装后注意：
 
+- **扩展包发布**：ACP Common Agnostic Extensions 和 Aligned Extensions 的 Operator 安装后通过 Violet 发布（下载页「Publish the Common Extensions」，https://docs.alauda.io/container_platform/4.5/install/prepare/download.html ）。
 - `ac` 把 HCS 凭据保存在 `global` 上的 `global-credential` Secret 中。修改 IaaS 密码时需要更新该 Secret；更新命令文档未说明（业务集群凭据 Secret 的做法是 `ac patch secret ... --type=merge --patch-file=<file>`，是否适用于 `global-credential` 文档未说明）。
 - 不要删除 `global` 上的 `global-credential` 和 `global-encryption-provider-config` Secret，否则无法创建新的控制面机器。
 - 不要在 `global` 上删除 Cluster API `Cluster` `global`、它的 `KubeadmControlPlane` 或 provider 的基础设施对象，删除会销毁集群机器。
@@ -550,61 +555,17 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 ## 4. install-config.yaml 改值说明
 
-「取值来源」列为第 2 节环境参数表中的行名。「(n)」为原文模板编号，与 [install-config.yaml](install-config.yaml) 的行注释一致。
+每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [install-config.yaml](install-config.yaml) 的行注释中，填写时以注释为准。跨字段规则汇总：
 
-### 通用与 provider.hcs
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `global.registry.address` | 必改 | 外部镜像仓库 `<host>[:<port>]`，不带 scheme 和 `/v2/`；仓库用 IPv6 时用域名 | [REG-01](#镜像仓库) |
-| `global.registry.username` / `password` | 必改或删除 | 同时设置，或同时删除（匿名）；不能只设一个 | REG-02 / REG-03 |
-| `global.platform.address` | 必改 | 域名或 IP，不带 scheme 和端口 | [CL-01](#平台与集群) |
-| `global.platform.username` | 按需 | 默认 `admin@cpaas.io`，小写 | CL-02 |
-| `global.platform.password` | 必改 | 8–32 字符，含字母、数字和 `!#$%&()*+=?@^_~-` 中的符号；以 `!`、`*`、`&` 等开头时加引号 | CL-03 |
-| `global.platform.extraAddresses` | 按需 | 控制台的其他地址，不带端口；`ac` 不自动加入控制面 VIP | CL-04 |
-| `global.platform.cert` | 必改或删除 | PEM（`certificateFile` + `privateKeyFile`）或 PKCS#12（`pkcs12CertificateFile` + `pkcs12Password`，含 CA 链被拒绝）；绝对路径；覆盖 `address` 和 `extraAddresses` 中的域名；删除整个字段即用自签名 | CL-05 ~ CL-08 |
-| `cluster.sshKeys` | 必改 | 所有节点 `boot` 用户的 SSH 公钥 | CL-09 |
-| `cluster.ntpServers` | 按需 | 写入 `chronyd`，优先于镜像中的时间源；为空时用镜像配置 | CL-10 |
-| `cluster.network.podCIDR` / `serviceCIDR` / `kubeOVN.joinCIDR` | 按需 | 默认 `10.199.0.0/16` / `10.96.0.0/12` / `100.64.0.0/16`，三者互不重叠；HCS 上不允许 `loadBalancer`（Cluster Endpoint 是 `provider.hcs.elb` 下的 ELB，写了会被拒绝），整段可省略 | [NET-10 ~ NET-12](#网络) |
-| `provider.hcs.credential` (1) | 必改 | `accessKey`、`secretKey`、`projectID`、`region`、`externalGlobalDomain`（不带 scheme）必填；`schema` 默认 `https`。渲染为 `global-credential` Secret；`credentialRef` 会被拒绝 | [HCS-01 ~ HCS-06](#hcs-平台) |
-| `provider.hcs.imageName` (2) | 必改 | 上传到 HCS 的 Alauda OS 镜像名；所有节点由它创建；版本与 ACP 匹配 | HCS-07 |
-| `provider.hcs.flavorName` (3) | 必改 | 默认 flavor（API 名称）；除非每个节点组都设置 `hcs.flavorName`。节点组上的 `cpuCore`、`memoryGiB` 被拒绝 | HCS-09 |
-| `provider.hcs.availabilityZone` (4) | 按需 | 默认可用区；未设置时取 HCS 报告的第一个可用区 | HCS-11 |
-| `provider.hcs.network` (5) | 必改 | `vpcName`、`securityGroupName` 作用于所有节点，节点组不能改；`subnetName` 为主网卡默认子网。文件中的所有子网都必须在该 VPC 中，`ac` 把它们汇总到 `HCSCluster` | NET-01 ~ NET-03 |
-| `provider.hcs.elb` (6) | 必改 | `vipAddress`（VIP 子网内 IPv4）；`vipSubnetName` 可选；`l4.ips`、`l7.ips` 各恰好 2 个不同 IPv4；`l4/l7.subnetName` 可选。详见 [控制面 ELB 与 VIP](#控制面-elb-与-vip) | NET-04 ~ NET-09 |
-| `provider.hcs.rootDisk` (7) | 必改 | 系统盘；`type` 默认 `SSD`（`SSD`/`SAS`/`SATA`）；`sizeGiB` 大于 0 | HCS-13 |
-| `provider.hcs.diskType` (8) | 按需 | 数据盘和持久盘的 EVS 类型，默认 `SSD` | HCS-15 |
-| `provider.hcs.controlPlaneHA` (9) | 按需 | 默认启用、`soft-anti-affinity`；详见 [controlPlaneHA 与 server group](#controlplaneha-与-server-group) | GCP-03 |
-
-### 控制面 controlPlane
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `controlPlane.replicas` | 按需 | `1` 或 `3` 及以上奇数（堆叠 etcd）；单节点仅测试、不能升级 | [GCP-01](#global-控制面) |
-| `controlPlane.deployMode` | 按需 | `normal`（默认）或 `base`。`base` 打标签 `node-role.kubernetes.io/cpaas-system: "true"`，加污点 `node-role.kubernetes.io/control-plane:NoSchedule` 和 `node-role.kubernetes.io/cpaas-system:NoSchedule`；任一组用 `base` 时整个平台以 `base` 模式安装，`base` 组合计至少 1 个副本 | GCP-02 |
-| `controlPlane.hcs` (10) | 按需 | 覆盖 `flavorName`、`availabilityZone`、`rootDisk`、`subnetName`；只保留不同的字段；组内 `rootDisk` 需同时写 `type` 和 `sizeGiB` | GCP-04 ~ GCP-07 |
-| `controlPlane.network.additions` (11)(12) | 按需 | 附加网卡，按顺序对应 `hosts[].additionalIps`；`gateway`、`dns`、`mask` 被拒绝 | GCP-12 |
-| `controlPlane.disks.ephemeral` (13) | 按需（只改大小） | `var-lib-containerd`、`var-lib-kubelet`、`var-lib-etcd`，随实例重建；保留名称 | GCP-08 |
-| `controlPlane.disks.persistent` (14) | 按需（只改大小） | `var-cpaas`，实例替换时保留；新建 EVS 时 `10`–`32768`，`ac` 不检查，超出时 provider 在创建节点时报错 | GCP-09 |
-| `controlPlane.disks.rawDisks` (15) | 按需 | 供 TopoLVM 的裸块卷；其他磁盘名被拒绝 | GCP-10 |
-| `controlPlane.disks.hcs.type` (16) | 按需 | 覆盖 `provider.hcs.diskType` | GCP-11 |
-| `controlPlane.hosts` (17) | 必改 | 每节点一项，至少 `replicas` 项；`hostname` 为集群内唯一的 DNS-1123 subdomain；`ip` 为主网卡 IPv4；`additionalIps` 每块附加网卡一个 | GCP-13 ~ GCP-16 |
-
-### Worker computes
-
-`controlPlane` 的字段规则同样适用于每个 `computes[]` 条目，下表只列 worker 自己的字段和规则不同的字段。
-
-| 字段路径 | 是否必改 | 含义与约束 | 取值来源 |
-|---|---|---|---|
-| `computes[]` | 按需 | 默认 `[]`；省略时平台只运行在控制面节点上 | [GW-01](#global-worker) |
-| `computes[].name` | 按需 | DNS-1123 label，组间唯一；`control-plane` 保留；渲染对象名为 `global-<name>` | GW-01 |
-| `computes[].replicas` | 按需 | 默认 `0`，不能为负 | GW-02 |
-| `computes[].deployMode` | 按需 | `base` 时打标签 `node-role.kubernetes.io/cpaas-system: "true"`，加污点 `node-role.kubernetes.io/cpaas-system:NoSchedule` | GW-03 |
-| `computes[].hcs` | 按需 | 节点组覆盖，规则同 `controlPlane.hcs` | GW-04 ~ GW-07 |
-| `computes[].network.additions` | 按需 | 同控制面 | GW-12 |
-| `computes[].disks.ephemeral` (18) | 按需（只改大小） | 没有 `var-lib-etcd`；保留 `var-lib-containerd`、`var-lib-kubelet` | GW-08 |
-| `computes[].disks.persistent` / `rawDisks` / `hcs.type` | 按需 | 同控制面 | GW-09 ~ GW-11 |
-| `computes[].hosts` | 必改 | 至少 `replicas` 项；主机名、IP 不能与其他节点组重复 | GW-13 ~ GW-16 |
+- `global.registry.username` / `password` 同时设置，或同时删除（匿名）；不能只设一个。
+- `global.platform.cert` 覆盖 `address` 和 `extraAddresses` 中的域名；用自签名时删除整个 `cert` 字段；PKCS#12 含 CA 链会被拒绝。
+- 三个 CIDR 互不重叠；HCS 上不允许 `loadBalancer`（Cluster Endpoint 是 `provider.hcs.elb` 下的 ELB，写了会被拒绝），`cluster.network` 整段可省略。
+- `provider.hcs.credential` 渲染为 `global-credential` Secret；写 `credentialRef` 会被拒绝。
+- 节点组的 `hcs` 块整体覆盖 `provider.hcs` 同名字段：只保留不同的字段；组内 `rootDisk` 需同时写 `type` 和 `sizeGiB`。
+- `disks.ephemeral` / `persistent` 保留名称、只改 `sizeGiB`；`rawDisks` 的其他磁盘名会被拒绝；新建 EVS 的 `sizeGiB` 为 `10`–`32768`。
+- `network.additions` 按顺序对应每个主机的 `additionalIps`；`hosts` 至少 `replicas` 项，主机名集群内唯一。
+- worker 组没有 `var-lib-etcd`；省略 `computes` 时平台只运行在控制面节点上。
+- `controlPlane` 的字段规则同样适用于每个 `computes[]` 条目；`computes[]` 另有 `name`（DNS-1123 label，渲染对象名为 `global-<name>`）、`replicas`（默认 `0`，不能为负）、`deployMode`（`base` 时平台以 `base` 模式安装）。
 
 ### 启用可选拓扑
 
@@ -669,14 +630,7 @@ ac -n cpaas-system get machinedeployment global-worker \
 
 ### 控制面 ELB 与 VIP
 
-字段：`provider.hcs.elb`（原文编号 6）。
-
-| 字段 | 说明 | 规划行 |
-|---|---|---|
-| `vipAddress` | 控制面 VIP，VIP 子网内的 IPv4 | NET-04 |
-| `vipSubnetName` | 可选，默认 `provider.hcs.network.subnetName` | NET-05 |
-| `l4.ips`、`l7.ips` | L4、L7 Hybrid Load Balancing 地址，各恰好 2 个互不相同的 IPv4 | NET-06、NET-08 |
-| `l4.subnetName`、`l7.subnetName` | 可选，默认 `provider.hcs.network.subnetName` | NET-07、NET-09 |
+字段：`provider.hcs.elb`（原文编号 6），各字段与规划行的对应见 [install-config.yaml](install-config.yaml) 行注释和参数表 NET-04 ~ NET-09。
 
 - ELB 由 provider 创建并拥有其 VIP；Cluster Endpoint 由 provider 根据 ELB 设置，`ac` 不在 `HCSCluster` 中写 `controlPlaneEndpoint`。不需要自备负载均衡器；`cluster.network.loadBalancer` 会被拒绝。
 - `global` 集群的 ELB 监听 `6443`、`11780`、`11443`、`2379`、`443`，安全组需放行 ELB 到控制面节点的这些端口（`11443` 的原文不一致见 1.6 节）。
@@ -853,20 +807,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    第一条输出 `<kubernetes-version>`、`<machine-template-name>`、`<bootstrap-template-name>`。
 
-3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**，按下表改值：
-
-   | 占位符 | 对象与字段 | 含义与约束 | 规划行 |
-   |---|---|---|---|
-   | `<cluster-name>` | 所有对象的标签、名称前缀、`clusterName` | 固定 `global` | CL-16 |
-   | `<new-group>` | 各对象 `metadata.name` | DNS-1123 label，未被其他组使用；`control-plane` 保留 | GW-18 |
-   | `<replicas>` | `MachineDeployment.spec.replicas` | 不能超过池中的条目数 | GW-19 |
-   | `<worker-hostname-1>` / `<worker-ip-1>` | `HCSMachineConfigPool.spec.configs[]` | 至少 `replicas` 个条目，主机名和地址不与其他池重复；每个条目都重复写 `persistentDisks` | GW-20 |
-   | `<subnet-name>` | `configs[].networks[].subnetName` | 已在 `HCSCluster global` 的子网列表中；`subnetName` 与 `subnetId` 二选一 | GW-21 |
-   | `<disk-type>` | `persistentDisks[].type`、`rootVolume.type`、`dataVolumes[].type` | `SSD`、`SAS` 或 `SATA` | GW-22 |
-   | `<vm-image-name>` | `HCSMachineTemplate.spec.template.spec.imageName` | 取自 `<machine-template-name>`，与 `<kubernetes-version>` 匹配 | GW-23 |
-   | `<instance-flavor>` / `<availability-zone>` | `.flavorName` / `.availabilityZone` | API 值；组内所有 worker 用同一可用区 | GW-24 / GW-25 |
-   | `<ssh-public-key>` | `KubeadmConfigTemplate` `users[].sshAuthorizedKeys` | 以已有 bootstrap 模板为准 | GW-26 |
-   | `<kubernetes-version>` | `MachineDeployment.spec.template.spec.version` | 第 2 步读出的值 | GW-27 |
+3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**：占位符清单、含义与规划行（GW-18 ~ GW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
 
    - 不要设置 `providerID` 或 `serverId`。`/var/cpaas` 放在 `persistentDisks[]`，不要放在 `dataVolumes[]`。
    - **原文不一致（保留）**：原文说明 Kubernetes 1.35 及以上的 kubelet 配置补丁需要 `"imagePullCredentialsVerificationPolicy": "NeverVerify"`，而原文示例的补丁没有这一项；ACP 4.5 对应 Kubernetes 1.36。`<bootstrap-template-name>` 中与示例不同的字段以它为准，所以 `KubeadmConfigTemplate` 以第 2 步读出的已有模板为准。
@@ -923,7 +864,6 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 | 情况 | 做法 |
 |---|---|
-| `create` 因中断、报错、阶段超时停止 | 修复原因后用同一命令重跑，已完成的工作跳过 |
 | `setup.sh` 在预检之后报错退出 | 在 `setup.sh` 所在目录执行 `bash cleanup.sh -y`，再重跑 `create`。`cleanup.sh -y` 会重启主机并删除 `/root/.kube` |
 | 需要改 `global.registry` 而 bootstrap 集群已启动 | 先在 `setup.sh` 目录执行 `bash cleanup.sh -y`，再重跑 `create` |
 | 集群从未响应过 | 不能用 `ac` 删除，需在 HCS 侧清理失败的安装 |
@@ -981,7 +921,6 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 | 8 | 报没有运行中的安装器 Pod | `ac` 需先复制安装器日志才删除 bootstrap 集群 | 等 `ac --kubeconfig /var/cpaas/data/alauda.kubeconfig -n cpaas-system get pods` 显示 `cpaas-installer` Pod `Running` 后重跑 `create`；不恢复则联系技术支持 |
 | 8 | 在等待 provider | — | 依次执行 `ac login https://<platform-address> --name <session-name>`、`ac config use-cluster global`、`ac get moduleconfigs \| grep cluster-api-provider`。两个 provider 都在时继续等；否则联系技术支持 |
 | 任意 | 节点拉不到镜像 | 节点网络到仓库不通，或 payload 不完整 | 检查节点网络到仓库的连通性；payload 不完整时重新上传 |
-| 任意 | `create` 因中断、报错、阶段超时停止 | — | 用同一命令重跑，已完成的工作跳过 |
 
 节点运维相关（扩容、新增节点组、节点替换）的故障：
 
@@ -996,8 +935,8 @@ ac describe hcsmachine <machine-name> -n cpaas-system
 | 扩容 / 新增节点组时节点加入集群失败 | 镜像与 Kubernetes 版本不匹配、节点不互通、配置池没有未使用条目 | 逐项确认并修正 |
 | 扩容 / 新增节点组时机器停在 provisioning | HCS 资源、凭据或权限问题 | 读控制器日志，确认 HCS 资源、凭据和权限 |
 | 新节点 `hostname` 返回带点全名，或 `hostname -f` 报 `Name or service not known` | 控制器早于 v1.0.1 等 | 查 `/var/log/cloud-init.log`、`/var/lib/cloud/instance/user-data.txt`，确认控制器为 v1.0.1+ |
-| 新增节点组时子网不可用 | 子网不在 `HCSCluster.spec.network.subnets` 中 | patch `HCSCluster` 并确认 `SubnetReady` 为 `True`（见 [新增 worker 节点组](#新增-worker-节点组)） |
-| 节点替换因可用区冲突失败 | 已有池管理持久盘把替换实例锁定在该盘的可用区 | 使用与盘一致的可用区，或联系技术支持 |
+
+其余节点运维故障（子网不可用、替换因可用区冲突失败等）的处理见第 6 节对应小节。
 
 ## 参考来源
 
