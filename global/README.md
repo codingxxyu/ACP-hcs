@@ -58,7 +58,7 @@
 - [ ] 平台访问地址：解析到 `global` 控制面 VIP 的域名，或 VIP 本身（CL-01）。
 - [ ] 证书：为平台访问地址准备受信证书和私钥（PEM 证书 + 私钥，或不含 CA 链的 PKCS#12 包；密钥为 RSA 或 ECDSA），或使用平台生成的自签名证书（CL-05 ~ CL-08）。
 - [ ] 额外访问地址：仅当有业务集群访问不到平台访问地址，或要用 VIP 打开控制台时准备；`ac` 不会自动加入控制面 VIP（CL-04）。
-- [ ] 集群网络：Alauda OS 默认 `podCIDR: 10.199.0.0/16`、`serviceCIDR: 10.96.0.0/12`、`joinCIDR: 100.64.0.0/16`，仅当与节点网络重叠时修改；三者互不重叠（NET-10 ~ NET-12）。
+- [ ] 集群网络：项目预设 `podCIDR: 100.100.10.0/24`、`serviceCIDR: 100.100.20.0/24`、`joinCIDR: 100.64.0.0/16`，按地址冲突和容量调整；三者互不重叠（NET-10 ~ NET-12）。
 - [ ] 节点角色：是否需要平台节点隔离（`deployMode: base`，GCP-02 / GW-03）。
 - [ ] 控制面 3 个节点。只有一个控制面节点的集群仅用于测试，不能升级（GCP-01）。
 
@@ -68,28 +68,9 @@
 - [ ] **Agnostic Extensions 不要复制进 `plugins/`**（原文明确）：安装后与 Aligned Extensions 的 Operator 一起通过 Violet 发布（见步骤 9「安装后注意」）。
 - [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。
 
-  上传 payload（在 bootstrap 节点上，进入解压出的安装包目录；REGISTRY_ADDRESS 取 REG-01，匿名仓库不设用户名/密码）：
+  安装包解压并放好 Aligned 包后执行[仓库准备与上传](../deploy.md#upload)。先运行 `all`，再运行 `necessary`，两个命令都要传仓库地址、用户名和密码。匿名推送时用户名和密码均传空字符串。两次都成功后检查仓库清单。
 
-  ```bash
-  export REGISTRY_ADDRESS=<host>:<port>   # REG-01，不带 scheme 和 /v2/
-  export REGISTRY_USERNAME=<user>         # REG-02；匿名仓库不设置
-  export REGISTRY_PASSWORD=<password>     # REG-03；匿名仓库不设置
-  res/upload.sh all                       # 上传目标版本完整 payload
-  # res/upload.sh necessary               # 或：只上传目标版本必需的最小集
-  ```
-
-  上传步骤见 https://docs.alauda.io/container_platform/4.5/install/prepare/external-platform-image-registry.html#prepare-the-target-version-payload 。
-
-- [ ] **无镜像仓库时（离线）**：bootstrap 节点兼作 mirror-registry（平台自带的小型镜像仓库，默认监听 `443`，仅 HTTPS）。从 Customer Portal 的 Core Package 下载页下载 `mirror-registry-<version>.<arch>.tar.gz`，解压后安装：
-
-  ```bash
-  # 凭据文件用仓库的 01-mirror-registry-auth.txt.example（只有两行：
-  # 第 1 行用户名 = REG-02、第 2 行密码 = REG-03；--auth-file 首次安装必填）
-  ./mirror-registry install --auth-file mirror-registry-auth.txt \
-    --data-dir /cpaas/registry --listen 8443   # --data-dir 建议 LVM 挂载点；--listen 默认 443
-  ```
-
-  然后向其上传 payload（REG-01 = `<bootstrap-ip>:443`，REG-02/03 = 凭据文件中的用户名/密码），安装后该节点不能回收。其余细节（自签证书、S3 存储等）见 https://docs.alauda.io/container_platform/4.5/install/prepare/mirror-registry.html 。
+- [ ] 无外部仓库时，可在非生产环境按同节安装单实例 mirror-registry，使用 [两行凭据模板](01-mirror-registry-auth.txt.example)。示例监听 443，仓库地址填 `<bootstrap-ip>:443`，该机器须持续运行。
 
 - [ ] 从 Customer Portal 的 OS 下载页下载本版本发布的 Alauda OS 镜像，按节点架构选择，格式选 `qcow2`。
 
@@ -133,7 +114,7 @@ nc -vz iam-apigateway-proxy.<externalGlobalDomain> 443   # schema 为 http 时�
 
 | 项目 | 要求 |
 |---|---|
-| `global` 节点规格 | Multi-Cluster：3 个控制面节点，CPU/内存取决于纳管集群数量（见 https://docs.alauda.io/container_platform/4.5/configure/scalability/evaluating_global.html ）。ARM 节点（如 Kunpeng 920）按 x86 配置的 2 倍，至少 1.5 倍。扩展组件需要额外资源 |
+| `global` 节点规格 | Multi-Cluster：3 个控制面节点，x86 按纳管数量选择每台规格，≤10 个用 8 核 16 GB，11–50 个用 16 核 32 GB，51–100 个用 24 核 48 GB。ARM 节点（如 Kunpeng 920）按 x86 配置的 2 倍，至少 1.5 倍。扩展组件需要额外资源 |
 | HCS 上的规格 | 由 flavor 决定，节点组上的 `cpuCore`、`memoryGiB` 会被拒绝 |
 | CPU 基线 | x86_64 节点的 CPU 必须支持 `x86-64-v2` |
 | OS 变体 | Alauda OS M55（`m55`）、KO（`ko`）、KU（`ku`）均支持；变体代码是镜像名的一部分，如 `alaudaos-45.m55.<timestamp>-0` |
@@ -145,7 +126,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 ### 1.5 HCS 侧条件
 
-- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。所需权限范围文档未说明。
+- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。账号授权逐项核对[项目权限清单](../delivery-checklist.md)第 1 节。
 - [ ] **镜像已上传**：把 Alauda OS `qcow2` 上传到 HCS，记下上传时起的确切名称（HCS-07）。镜像架构与 flavor 一致；`global` 的镜像携带 Core Package 的 Kubernetes 版本。
 - [ ] **flavor**：控制面和每个 worker 节点组的 ECS flavor，按 API 名称（HCS-09）。租户控制台可能看不到 API 值，向 HCS 管理员获取。
 - [ ] **可用区**（如需指定）：API 名称，确认可用；provider 拒绝 HCS 未返回的名称，不可用的可用区中 ECS 创建失败（HCS-11）。
@@ -181,7 +162,18 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 > **`11443`（原文不一致，保留提示）**：通信矩阵的 HCS 一节写明 provider 为 `global` 集群的 ELB 创建 `11443` 监听；同一页又写明 `11443` 只在集群使用平台内置 Registry 时使用，而 ACP 4.5 新装不部署内置 Registry。新装 `global` 上 `11443` 监听是否实际承载流量，原文未说明。本仓库按原文放行该端口。
 
-Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepare/communication_matrix.html （Node Ports 一节）。
+**节点端口核对表（默认 Kube-OVN）**。安全组限定同集群节点及安装机来源。Pod、Service 和 CNI 接口内部流量不按端口过滤。Alauda OS 自行维护主机防火墙，不要在节点上手改规则。
+
+| 用途 | 协议与端口 |
+|---|---|
+| 管理、入口与平台 | TCP 22、443、1936、11780、11782、17472、17946，HTTP 启用时另加 80 |
+| Kubernetes、etcd、监控 | TCP 2379、2380、6443、9100、10250、10257、10259 |
+| Kube-OVN、路由 | UDP 6081，TCP 6641–6644、7473、10660、10661、10665 |
+| 存储按需 | TCP 9000，使用 NFS 时核对 2049 |
+| 应用按需 | TCP/UDP 30000–32767 中实际使用的 NodePort，仅对应用客户端开放 |
+| 安装机 | 检查 TCP 8080、12080、12443、16443 可用，安装网络可达 |
+
+上表与前面的 ELB、DNS、NTP、仓库规则一起使用。附加网络和第三方扩展按实际监听端口另行核对。
 
 ### 1.7 配额估算（推算）
 
@@ -245,9 +237,9 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | NET-07 | L4 子网 | 默认 NET-03（按需） | `<subnet-name>` | G: `provider.hcs.elb.l4.subnetName`（注释） | |
 | NET-08 | ELB L7 地址 ×2 | 恰好 2 个互不相同的空闲 IPv4（必改） | `<l7-ip-1>`, `<l7-ip-2>` | G: `provider.hcs.elb.l7.ips` | |
 | NET-09 | L7 子网 | 默认 NET-03（按需） | `<subnet-name>` | G: `provider.hcs.elb.l7.subnetName`（注释） | |
-| NET-10 | Pod CIDR | 不与 Service、join CIDR 及节点网络重叠（按需） | `10.199.0.0/16`（默认） | G: `cluster.network.podCIDR` | |
-| NET-11 | Service CIDR | 同上（按需） | `10.96.0.0/12`（默认） | G: `cluster.network.serviceCIDR` | |
-| NET-12 | join CIDR | 同上（按需） | `100.64.0.0/16`（默认） | G: `cluster.network.kubeOVN.joinCIDR` | |
+| NET-10 | Pod CIDR | 不与 Service、join CIDR 及节点网络重叠（按需） | `100.100.10.0/24`（项目预设） | G: `cluster.network.podCIDR` | |
+| NET-11 | Service CIDR | 同上（按需） | `100.100.20.0/24`（项目预设） | G: `cluster.network.serviceCIDR` | |
+| NET-12 | join CIDR | 同上（按需） | `100.64.0.0/16`（项目预设） | G: `cluster.network.kubeOVN.joinCIDR` | |
 
 ### 平台与集群
 
@@ -339,7 +331,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 ### 步骤 2. 解压安装包
 
-1. 把 Core Package 上传到 bootstrap 节点并解压。解压出的 `installer/` 目录记为 `<extract-dir>`（EXE-01）。解压命令文档未给出，按安装包实际格式操作。
+1. 把 Core Package 上传到 bootstrap 节点并解压。解压出的 `installer/` 目录记为 `<extract-dir>`（EXE-01）。tar 包可执行 `tar -xf /root/packages/core.tar -C /root`（文件名按实物调整）。
 2. 把 ACP Common Aligned Extensions 的所有包复制到 `<extract-dir>/plugins/`。**不要复制 Agnostic Extensions**（安装后通过 Violet 发布，见步骤 9）。
 3. 如 payload 尚未上传到外部镜像仓库，按 1.2 节从 `<extract-dir>` 上传。
 
@@ -401,7 +393,7 @@ grep -nE '^[^#]*<[^>]+>' <install-dir>/install-config.yaml
 
 ```bash
 <extract-dir>/res/<arch>/ac adm alpha global manifests \
-  --dir <install-dir> --provider <baremetal|dcs|vsphere|hcs>
+  --dir <install-dir> --provider hcs
 ```
 
 HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查，把对象写到 `<install-dir>/manifests/`，不应用任何对象；`create` 以同样方式渲染。
@@ -472,7 +464,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 ### 步骤 8. 验证
 
-`create` 返回即安装完成，但部分平台组件还需几分钟才能就绪。原文要求先按 Validation 页面的「Additional Checks for Alauda OS」等待，再按该页面验证平台（https://docs.alauda.io/container_platform/4.5/install/validation.html ）。以下检查取自原文命令（`ac` 代替 `kubectl`），在任一能访问平台访问地址的机器上执行。
+`create` 返回即安装完成，但部分平台组件还需几分钟才能就绪。先等基础模块达到 `Completed Healthy`，再完成以下检查。
 
 1. **登录平台并确认两个 provider 已在 `global` 上**（原文第 8 阶段排障命令）：
 
@@ -559,7 +551,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 安装后注意：
 
-- **扩展包发布**：ACP Common Agnostic Extensions 和 Aligned Extensions 的 Operator 安装后通过 Violet 发布（下载页「Publish the Common Extensions」，https://docs.alauda.io/container_platform/4.5/install/prepare/download.html ）。
+- **扩展包发布**：ACP Common Agnostic Extensions 和 Aligned Extensions 的 Operator 安装后按[扩展发布命令](../deploy.md#publish)执行并核对 OperatorHub。
 - `ac` 把 HCS 凭据保存在 `global` 上的 `global-credential` Secret 中。修改 IaaS 密码时需要更新该 Secret；更新命令文档未说明（业务集群凭据 Secret 的做法是 `ac patch secret ... --type=merge --patch-file=<file>`，是否适用于 `global-credential` 文档未说明）。
 - 不要删除 `global` 上的 `global-credential` 和 `global-encryption-provider-config` Secret，否则无法创建新的控制面机器。
 - 不要在 `global` 上删除 Cluster API `Cluster` `global`、它的 `KubeadmControlPlane` 或 provider 的基础设施对象，删除会销毁集群机器。
@@ -624,7 +616,7 @@ controlPlane:
 | `KubeadmConfigTemplate` | `global-<group>-config` | 每个 `computes` 条目一个；节点加入时的引导配置 |
 | `ConfigMap` | `dcs-import-extra-resources` | 安装器在交接前读取的清单，各 provider 同名 |
 
-原文在业务集群参考页给出了一个 worker 主机渲染出的池和模板示例（名称写作 `<cluster-name>-worker`），见 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html （Machine Config Pools 一节）。
+可用本目录的新增 worker 组 YAML 对照池和机器模板的字段。首次部署以安装目录 manifests/ 中实际渲染结果为准。
 
 安装后查看：
 
@@ -709,7 +701,7 @@ ac -n cpaas-system get hcscluster global \
 | `master-1`（无点） | `master-1` | `master-1` | 不写 |
 | `master-1.example.org`（带点） | `master-1` | `master-1.example.org` | `127.0.1.1 master-1.example.org master-1` |
 
-依赖 FQDN 解析的应用（`hostname -f`、带 SAN 的证书、日志标签）使用带点形式。FQDN 主机名迁移只用于 `cluster-api-provider-hcs` v1.0.1 之前创建的集群；用 4.5 的 `ac` 新装的集群不需要。原文见 https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/migrate-hcs-node-fqdn-hostname.html 。
+依赖 FQDN 解析的应用（`hostname -f`、带 SAN 的证书、日志标签）使用带点形式。FQDN 主机名迁移只用于 `cluster-api-provider-hcs` v1.0.1 之前创建的集群；用 4.5 的 `ac` 新装的集群不需要。旧版本迁移不属于本次新装。
 
 ### 替换控制面节点（修改机器规格）
 

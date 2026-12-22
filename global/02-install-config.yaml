@@ -90,14 +90,14 @@ cluster:
     - <ssh-public-key>
   # [按需] CL-10。默认 []。写入 chronyd 配置，优先于镜像中的时间源；为空时用镜像的时间配置。
   ntpServers: []
-  # HCS 上可省略整段：不允许 loadBalancer（Cluster Endpoint 是 provider.hcs.elb 下的 ELB，写了会被拒绝），三个 CIDR 有默认值。
+  # 保留 network 以使用项目预设。不允许 loadBalancer（Cluster Endpoint 是 provider.hcs.elb 下的 ELB，写了会被拒绝），三个 CIDR 有默认值。
   network:
-    # [按需] NET-10。默认 10.199.0.0/16。不能与 Service CIDR、join CIDR 重叠。
-    podCIDR: 10.199.0.0/16
-    # [按需] NET-11。默认 10.96.0.0/12。不能与 Pod CIDR、join CIDR 重叠。
-    serviceCIDR: 10.96.0.0/12
+    # [按需] NET-10。项目预设 100.100.10.0/24。不能与 Service CIDR、join CIDR 重叠。
+    podCIDR: 100.100.10.0/24
+    # [按需] NET-11。项目预设 100.100.20.0/24。不能与 Pod CIDR、join CIDR 重叠。
+    serviceCIDR: 100.100.20.0/24
     kubeOVN:
-      # [按需] NET-12。默认 100.64.0.0/16。Kube-OVN join CIDR，不能与 Pod CIDR、Service CIDR 重叠。
+      # [按需] NET-12。项目预设 100.64.0.0/16。Kube-OVN join CIDR，不能与 Pod CIDR、Service CIDR 重叠。
       joinCIDR: 100.64.0.0/16
 
 provider:

@@ -18,3 +18,8 @@ kubeconfig
 # macOS / Office
 .DS_Store
 ~$*
+
+# 交付现场文件
+mirror-registry-auth.txt
+registry-credential.yaml
+install-config.yaml

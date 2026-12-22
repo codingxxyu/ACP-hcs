@@ -1,5 +1,7 @@
 # 交付检查单与部署流程（HCS）
 
+> [现场部署手册](deploy.md) 提供可执行命令。按手册第 2 节直接修改两份安装 YAML，第 6 节填写凭据和镜像登记文件。
+
 第 1 部分是给客户看的环境要求，逐项确认；第 2 部分是部署流程，按阶段执行。
 [global/README.md](global/README.md) 与 [workload/README.md](workload/README.md) 是执行细节，本页是导读 + 环境满足性清单，每项注明出处小节和「谁负责」。
 
@@ -82,14 +84,14 @@
 | 4 | IAM 端点放行 | → `iam-apigateway-proxy.<externalGlobalDomain>:443`（schema 为 http 时 `80`） | global 1.6 |
 | 5 | 平台访问放行 | 用户/运维 → 平台访问地址（`global` VIP）`443`；ELB → 控制面节点 `6443/11780/11443/2379/443` | global 1.6 |
 | 6 | 集群内流量 | 节点间 Node Ports 与 Pod/Service 流量不得按端口过滤；DNS `53`、NTP `123` 放行，节点时间同步 | global 1.6 |
-| 7 | CIDR 不重叠 | 节点网段不与 podCIDR `10.199.0.0/16`、serviceCIDR `10.96.0.0/12`、joinCIDR `100.64.0.0/16` 重叠（重叠时按参数表修改） | global 1.1 |
-| 8 | 完整矩阵 | 其余端口明细见 [global/README.md 1.6](global/README.md#16-网络连通性) 和官网通信矩阵 | global 1.6 |
+| 7 | CIDR 不重叠 | 节点网段不与 podCIDR `100.100.10.0/24`、serviceCIDR `100.100.20.0/24`、joinCIDR `100.64.0.0/16` 重叠，业务集群依次为 `100.100.30.0/24`、`100.100.40.0/24`、`100.65.0.0/16`。核对路由和 /24 容量 | global 1.1 |
+| 8 | 完整矩阵 | 其余端口明细见 [global/README.md 1.6](global/README.md#16-网络连通性)（含节点端口） | global 1.6 |
 
 ### 1.5 镜像与仓库（客户提供资源，交付操作）
 
 | # | 检查项 | 要求 | 出处 |
 |---|---|---|---|
-| 1 | 镜像仓库 | 外部仓库已就绪并上传目标版本完整 payload（`res/upload.sh all`）；**4.5 新安装不支持平台内置 Registry** | global 1.2 |
+| 1 | 镜像仓库 | 外部仓库已就绪并上传目标版本完整 payload（依次执行 all 和 necessary）；**4.5 新安装不支持平台内置 Registry** | global 1.2 |
 | 2 | 离线方案（无仓库时） | bootstrap 节点兼作 mirror-registry（500 GB、数据目录放 LVM），**安装后该节点不能回收** | global 1.2、1.3 |
 | 3 | Alauda OS 镜像 | 已上传 HCS，格式 `qcow2`，记下镜像名；镜像携带 Core Package 的 Kubernetes 版本；CPU 基线 `x86-64-v2` | global 1.2、1.4 |
 | 4 | ARM 节点 | 按 x86 配置的 2 倍（至少 1.5 倍）；混合 x86/aarch64 节点池时每个 image ConfigMap 都要设置 `architecture` | global 1.4 |
@@ -108,7 +110,7 @@
 
 | # | 检查项 | 要求 | 出处 |
 |---|---|---|---|
-| 1 | global 节点规格 | 取决于纳管集群数量（官网 evaluating_global 页）；扩展组件需要额外资源 | global 1.4 |
+| 1 | global 节点规格 | 取决于纳管集群数量（本项目纳管 1 个，x86 基线每台 8 核 16 GB，扩展另计）；扩展组件需要额外资源 | global 1.4 |
 | 2 | 业务负载规模 | 客户业务负载 → worker 组数、flavor、磁盘大小（参数表 GW/WW 行） | global 1.1 |
 | 3 | 专用节点池 | 监控/日志/ingress 是否要专用节点池（按 Infra Nodes 规划角色标签和污点） | workload 1.1 |
 | 4 | 平台证书与域名 | 平台访问地址解析到 VIP；受信证书（PEM 或 PKCS#12，不含 CA 链）或平台自签名（CL-01、CL-05 ~ CL-08） | global 1.1 |
@@ -152,7 +154,7 @@
 1. **HCS 资源**（客户）：创建 VPC、安全组、子网，预留静态 IP；按 1.4 放行端口；按 1.3 确认配额。
 2. **账号权限**（客户 + 交付）：按 1.2 开通权限，一起跑实测清单。
 3. **镜像上传**（客户）：Alauda OS `qcow2` 上传 HCS，记录镜像名。
-4. **镜像仓库**（交付）：外部仓库上传完整 payload（`res/upload.sh all`）；或离线时在 bootstrap 节点装 mirror-registry（[global/01-mirror-registry-auth.txt.example](global/01-mirror-registry-auth.txt.example)）。
+4. **镜像仓库**（交付）：先准备有推送和拉取权限的外部仓库；或离线时在 bootstrap 节点装 mirror-registry（[global/01-mirror-registry-auth.txt.example](global/01-mirror-registry-auth.txt.example)）。
 5. **bootstrap 节点**（客户提供虚拟机 + 交付自检）：按 1.6 规格和自检命令逐项过。
 
 完成标志：权限实测通过；镜像/子网/安全组按名称可查；bootstrap 自检通过、IAM 端点可达；仓库 `/v2/` 返回 200/401。
@@ -161,7 +163,7 @@
 
 按 [global/README.md](global/README.md) 步骤 1-9，每步做什么：
 
-1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。
+1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。进入 installer 依次上传 all 和 necessary，确认均成功，详见 [现场部署手册](deploy.md)。
 2. 建安装目录 `<install-dir>`。
 3. 把 [global/02-install-config.yaml](global/02-install-config.yaml) 复制为 `<install-dir>/install-config.yaml`，按参数表填值，`chmod 600`。
 4. （可选）`ac adm alpha global manifests --dir <install-dir> --provider hcs` 渲染检查，确认占位符无残留。

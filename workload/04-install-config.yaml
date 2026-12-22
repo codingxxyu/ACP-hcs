@@ -67,16 +67,16 @@ cluster:
   # encryptionProviderConfig: <encryption-key>
   # [按需] CL-13。默认 []。写入 chronyd 配置，优先于镜像中的时间源。
   ntpServers: []
-  # HCS 上可省略整段：不允许 loadBalancer，三个 CIDR 有默认值；
-  # 三个 CIDR 都不能与主机网络或同一 global 下其他集群的 CIDR 重叠（是否含 global 自身原文未单独说明，见 NET-30）。
+  # 保留 network 以使用项目预设。不允许 loadBalancer，三个 CIDR 有默认值；
+  # 三个 CIDR 都不能与主机网络或同一 global 下其他集群的 CIDR 重叠。
   network:
-    # [按需] NET-30。默认 10.199.0.0/16。
-    podCIDR: 10.199.0.0/16
-    # [按需] NET-31。默认 10.96.0.0/12。
-    serviceCIDR: 10.96.0.0/12
+    # [按需] NET-30。项目预设 100.100.30.0/24。
+    podCIDR: 100.100.30.0/24
+    # [按需] NET-31。项目预设 100.100.40.0/24。
+    serviceCIDR: 100.100.40.0/24
     kubeOVN:
-      # [按需] NET-32。默认 100.64.0.0/16。
-      joinCIDR: 100.64.0.0/16
+      # [按需] NET-32。项目预设 100.65.0.0/16。
+      joinCIDR: 100.65.0.0/16
 
 # provider.hcs：业务集群这里没有 credential，凭据由文件末尾的 credentialRef 引用。
 provider:

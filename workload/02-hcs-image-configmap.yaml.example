@@ -15,7 +15,7 @@
 # 使用前必改（右侧为 workload/README.md「环境参数表」中「image ConfigMap」的行名）：
 #   <os>                 IMG-01  OS 变体：m55 / ko / ku（镜像名的一部分）
 #   <arch-in-name>       IMG-02  x86-64 或 aarch64（名称中 x86_64 写作 x86-64）
-#   <acp-version>        IMG-03  该 ACP 版本，如 v4.5.1
+#   <acp-version>        IMG-03  该 ACP 版本，只填 4.5.1，前缀 v 已在模板中
 #   <image-name>         IMG-04  HCS 中的镜像名（global 用 HCS-07，业务集群用 HCS-08）
 #   <kubernetes-version> IMG-05  该 ACP 版本的 Kubernetes 版本（4.5.1 = v1.36.4-acp.4）
 #   <etcd-tag>           IMG-06  该 ACP 版本的 etcd tag（4.5.1 = v3.6.13-acp.6）

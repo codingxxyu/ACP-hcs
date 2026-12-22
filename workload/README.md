@@ -75,14 +75,14 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 ### 1.1 规划决策
 
 - [ ] 业务集群名：DNS-1123 subdomain，最多 63 字符，不能是 `global`，不能以 `global-` 开头（CL-11）。
-- [ ] 集群网络：Alauda OS 默认 `podCIDR: 10.199.0.0/16`、`serviceCIDR: 10.96.0.0/12`、`joinCIDR: 100.64.0.0/16`；三者互不重叠，且不与主机网络、同一 `global` 下其他集群的 CIDR 重叠（NET-30 ~ NET-32）。与 `global` 的默认值相同时两个集群的 CIDR 相同；原文是否要求与 `global` 自身错开未单独说明，规划时按不重叠处理最稳妥。
+- [ ] 集群网络：本项目业务模板示例 `podCIDR: 100.100.30.0/24`、`serviceCIDR: 100.100.40.0/24`、`joinCIDR: 100.65.0.0/16`；三者互不重叠，且不与主机网络、同一 `global` 下其他集群的 CIDR 重叠（NET-30 ~ NET-32）。已与 global 错开。
 - [ ] 控制面 3 个节点。只有一个控制面节点的集群仅用于测试，不能升级（WCP-01）。
 - [ ] 镜像仓库方式：继承 `global` 的仓库（默认），或专用仓库（REG-04 / REG-05）。创建后不能更换。
-- [ ] 如需专用节点池（监控、日志、ingress），按 [Infra Nodes](https://docs.alauda.io/container_platform/4.5/configure/nodes/node_planning.html#create-infra-nodes-alauda-os) 文档规划角色标签和污点，`install-config.yaml` 不设置它们。
+- [ ] 如需专用节点池（监控、日志、ingress），将专用节点单独列入 computes，记录节点组名、用途和副本数。安装后再给目标节点配置与组件调度策略匹配的标签和污点，安装 YAML 不设置这些字段。
 
 ### 1.2 HCS 侧通用条件
 
-- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。所需权限范围文档未说明。业务集群用另一个 HCS 账号时在 `hcs-credential.env` 中填另一组值；原文对是否与 `global` 共用账号没有要求。
+- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。账号授权逐项核对[项目权限清单](../delivery-checklist.md)第 1 节。业务集群用另一个 HCS 账号时在 `hcs-credential.env` 中填另一组值；原文对是否与 `global` 共用账号没有要求。
 - [ ] **镜像已上传**：把 Alauda OS `qcow2` 上传到 HCS，记下上传时起的确切名称（HCS-08）。镜像架构与 flavor 一致；业务集群的镜像携带 `ac` 将安装的 Kubernetes 版本。
 - [ ] **flavor**：控制面和每个 worker 节点组的 ECS flavor，按 API 名称（HCS-10）。租户控制台可能看不到 API 值，向 HCS 管理员获取。
 - [ ] **可用区**（如需指定）：API 名称，确认可用；provider 拒绝 HCS 未返回的名称，不可用的可用区中 ECS 创建失败（HCS-12）。
@@ -110,7 +110,18 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 | 所有节点 | NTP 服务器 | `123` UDP | 时间同步 | 始终 |
 | 业务集群所有节点 | 该集群使用的镜像仓库 | 仓库地址中的端口 | 拉取镜像 | 始终 |
 
-Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepare/communication_matrix.html （Node Ports 一节）。
+**节点端口核对表（默认 Kube-OVN）**。安全组限定同集群节点及安装机来源。Pod、Service 和 CNI 接口内部流量不按端口过滤。Alauda OS 自行维护主机防火墙，不要在节点上手改规则。
+
+| 用途 | 协议与端口 |
+|---|---|
+| 管理、入口与平台 | TCP 22、443、1936、11780、11782、17472、17946，HTTP 启用时另加 80 |
+| Kubernetes、etcd、监控 | TCP 2379、2380、6443、9100、10250、10257、10259 |
+| Kube-OVN、路由 | UDP 6081，TCP 6641–6644、7473、10660、10661、10665 |
+| 存储按需 | TCP 9000，使用 NFS 时核对 2049 |
+| 应用按需 | TCP/UDP 30000–32767 中实际使用的 NodePort，仅对应用客户端开放 |
+| 安装机 | 检查 TCP 8080、12080、12443、16443 可用，安装网络可达 |
+
+上表与前面的 ELB、DNS、NTP、仓库规则一起使用。附加网络和第三方扩展按实际监听端口另行核对。
 
 ### 1.4 业务集群额外需要
 
@@ -163,9 +174,9 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | NET-27 | L4 子网 | 默认 NET-23（按需） | `<subnet-name>` | W: `provider.hcs.elb.l4.subnetName`（注释） | |
 | NET-28 | ELB L7 地址 ×2 | 恰好 2 个互不相同的空闲 IPv4（必改） | `<l7-ip-1>`, `<l7-ip-2>` | W: `provider.hcs.elb.l7.ips` | |
 | NET-29 | L7 子网 | 默认 NET-23（按需） | `<subnet-name>` | W: `provider.hcs.elb.l7.subnetName`（注释） | |
-| NET-30 | Pod CIDR | 不与主机网络、同一 `global` 下其他集群的 CIDR 重叠；是否含 `global` 自身原文未单独说明（按需） | `10.199.0.0/16`（默认） | W: `cluster.network.podCIDR` | |
-| NET-31 | Service CIDR | 同上（按需） | `10.96.0.0/12`（默认） | W: `cluster.network.serviceCIDR` | |
-| NET-32 | join CIDR | 同上（按需） | `100.64.0.0/16`（默认） | W: `cluster.network.kubeOVN.joinCIDR` | |
+| NET-30 | Pod CIDR | 不与主机网络、同一 `global` 下其他集群的 CIDR 重叠（按需） | `100.100.30.0/24`（模板示例） | W: `cluster.network.podCIDR` | |
+| NET-31 | Service CIDR | 同上（按需） | `100.100.40.0/24`（模板示例） | W: `cluster.network.serviceCIDR` | |
+| NET-32 | join CIDR | 同上（按需） | `100.65.0.0/16`（模板示例） | W: `cluster.network.kubeOVN.joinCIDR` | |
 
 ### 平台与集群
 
@@ -247,13 +258,13 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 |---|---|---|---|---|---|
 | IMG-01 | OS 变体 | 镜像名的一部分（必改） | `m55` / `ko` / `ku` | 模板 `metadata.name` 的 `<os>` | |
 | IMG-02 | 架构（名称中） | 名称中 `x86_64` 写作 `x86-64`（必改） | `x86-64` / `aarch64` | 模板 `metadata.name` 的 `<arch-in-name>` | |
-| IMG-03 | ACP 版本 | 制作该镜像所用 Alauda OS 镜像的 ACP 版本（必改） | `v4.5.1` | 模板 `metadata.name` 的 `v<acp-version>`；label `cpaas.io/distribution-version` | |
+| IMG-03 | ACP 版本 | 制作镜像的 ACP 版本（模板已有 v，只填数字） | `4.5.1` | 模板 `metadata.name` 的 `v<acp-version>`；label `cpaas.io/distribution-version` | |
 | IMG-04 | 镜像名 | HCS 中的镜像名，须等于 label 值（必改） | global 用 HCS-07，业务集群用 HCS-08 | 模板 label `cpaas.io/hcs-vm-template` | |
 | IMG-05 | Kubernetes 版本 | 该 ACP 版本的 Kubernetes 版本（必改） | `v1.36.4-acp.4`（4.5.1） | 模板 `data.kubernetesVersion` | |
 | IMG-06 | etcd tag | 该 ACP 版本的 etcd tag（必改） | `v3.6.13-acp.6`（4.5.1） | 模板 `data.etcdTag` | |
 | IMG-07 | 架构 | 节点架构（必改） | `x86_64` / `aarch64` | 模板 `data.architecture` | |
 
-`<os>`（IMG-01）取镜像名的变体代码；`<image-name>`（IMG-04）是该镜像在 HCS 中的完整名称，label `cpaas.io/hcs-vm-template` 的值必须等于它。`<kubernetes-version>`（IMG-05）、`<etcd-tag>`（IMG-06）取自 Version Mapping 的 4.5.1 列（https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html#version-mapping ）。
+`<os>`（IMG-01）取镜像名的变体代码；`<image-name>`（IMG-04）是该镜像在 HCS 中的完整名称，label `cpaas.io/hcs-vm-template` 的值必须等于它。`<kubernetes-version>`（IMG-05）、`<etcd-tag>`（IMG-06）分别填 `v1.36.4-acp.4` 和 `v3.6.13-acp.6`。
 
 ## 3. 部署步骤
 
@@ -334,7 +345,7 @@ ac get secret public-registry-credential -n cpaas-system \
 
 **仅在选择专用仓库时**：
 
-1. 平台不会往专用仓库复制镜像：创建前自行上传目标版本的 ACP Core 和计划安装的所有扩展包。仓库内容不全时集群仍会 `Ready`，之后平台 Pod 才出现 `ImagePullBackOff`，且绑定无法更改。在业务集群节点所在网络检查：
+1. 平台不会往专用仓库复制镜像：创建前按[上传步骤](../deploy.md#upload)将目的地址改成专用仓库，上传目标版本的 ACP Core 和计划安装的所有扩展包。仓库内容不全时集群仍会 `Ready`，之后平台 Pod 才出现 `ImagePullBackOff`，且绑定无法更改。在业务集群节点所在网络检查：
 
    ```bash
    export DEDICATED_REGISTRY="<registry-host>:<port>"
@@ -342,7 +353,7 @@ ac get secret public-registry-credential -n cpaas-system \
    ```
 
    输出 `200` 或 `401` 时继续。
-2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：复制为 `registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板逐字整理自 Create a Registry Credential（https://docs.alauda.io/container_platform/4.5/workload_clusters/how_to/create_registry_credential.html ）：type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
+2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：复制为 `registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板要求如下。type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
 3. 在步骤 4 中取消 `install-config.yaml` 的 `registrySecretRef` 注释块，`name` 填 REG-05，`namespace` 保持 `cpaas-system`。
 
 绑定覆盖平台在业务集群上安装和管理的组件（如 Kube-OVN 和下发的平台模块）；不覆盖 kubeadm 管理的镜像（kube-apiserver、kube-controller-manager、kube-scheduler、etcd、CoreDNS、kube-proxy，由 Alauda OS 镜像预置）、pause 镜像和业务负载镜像。
@@ -507,7 +518,7 @@ controlPlane:
 
 凭据 Secret 和仓库 Secret 由用户管理，`ac` 不渲染也不删除。每个节点组、以及 3 副本以上的控制面，都按一次一台替换（`maxSurge: 0`），替换不需要额外 IP。
 
-原文给出了一个 worker 主机渲染出的 `HCSMachineConfigPool` 和 `HCSMachineTemplate` 示例，见 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html （Machine Config Pools 一节）。
+可用本目录的新增 worker 组 YAML 对照池和机器模板的字段。首次部署以安装目录 manifests/ 中实际渲染结果为准。
 
 安装后查看：
 
@@ -598,7 +609,7 @@ ac -n cpaas-system get hcscluster <cluster-name> \
 | `master-1`（无点） | `master-1` | `master-1` | 不写 |
 | `master-1.example.org`（带点） | `master-1` | `master-1.example.org` | `127.0.1.1 master-1.example.org master-1` |
 
-依赖 FQDN 解析的应用（`hostname -f`、带 SAN 的证书、日志标签）使用带点形式。FQDN 主机名迁移只用于 `cluster-api-provider-hcs` v1.0.1 之前创建的集群；4.5 交付的 provider 已正确处理带点主机名，新建集群不需要。创建时如果 `[2/4] KubeadmControlPlane` 不就绪、实例为 `ACTIVE`、池中主机名带点，见第 9 节排障。迁移步骤见原文 https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/migrate-hcs-node-fqdn-hostname.html 。
+依赖 FQDN 解析的应用（`hostname -f`、带 SAN 的证书、日志标签）使用带点形式。FQDN 主机名迁移只用于 `cluster-api-provider-hcs` v1.0.1 之前创建的集群；4.5 交付的 provider 已正确处理带点主机名，新建集群不需要。创建时如果 `[2/4] KubeadmControlPlane` 不就绪、实例为 `ACTIVE`、池中主机名带点，见第 9 节排障。旧版本迁移不属于本次新装。
 
 ### 替换控制面节点（修改机器规格）
 
@@ -809,7 +820,7 @@ ac describe hcsmachine <machine-name> -n cpaas-system
 | 预检 | 无法访问 IAM 端点 | 凭据 Secret 中 `externalGlobalDomain` 或 `schema` 错误，或运行 `ac` 的机器无法访问 IAM 端点 | 检查 Secret 中的值；确认运行 `ac` 的机器能解析并访问 `iam-apigateway-proxy.<externalGlobalDomain>` 的 `TCP/443`（`http` 时 `TCP/80`）。然后重跑 `create` |
 | `[1/4] CAPI Cluster` | 一直 `NotFound` | 集群名不对 | `ac get clusters.cluster.x-k8s.io -n cpaas-system` 核对 |
 | `[2/4]` / `[3/4]` | `KubeadmControlPlane` 或 `MachineDeployment` 不就绪 | 配额、地址占用、名称错误等 | 读 provider 日志；配额或地址问题在 HCS 中释放；否则带日志联系技术支持。主机名错误记录在所属 `Machine` 上 |
-| `[2/4]` | `KubeadmControlPlane` 不就绪，实例为 `ACTIVE`，池中主机名带点 | `global` 上的 provider 早于 v1.0.1 | 在节点上执行 `hostname`；返回完整带点名称时升级 provider，再按原文 FQDN 迁移页（https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/migrate-hcs-node-fqdn-hostname.html ）处理；前提不满足时联系技术支持 |
+| `[2/4]` | `KubeadmControlPlane` 不就绪，实例为 `ACTIVE`，池中主机名带点 | `global` 上的 provider 早于 v1.0.1 | 在节点上执行 `hostname`；返回完整带点名称时升级 provider，保留节点与池配置，交由技术支持评估旧集群迁移；前提不满足时联系技术支持 |
 | 验证 | `ControlPlaneHAReady` 不为 `True` | — | `False ControlPlaneHAPending`：读 message，等待其提到的操作完成；`False ControlPlaneHAFailed`：检查 HCS 容量和策略（`anti-affinity` 下主机不足时 ECS 创建失败）；仍不行联系技术支持 |
 | `[4/4] ClusterView` | 不就绪，或集群停在 `Provisioned` 且节点 `NotReady` | CNI 未部署、导入未完成 | 见下节 |
 | 交接后 | 节点因 Kube-OVN 未安装而 `NotReady`，provider 日志无 `sentry` 错误 | 核心插件交接未完成 | 执行下方 `CoreAddonsHandedOff` 检查 |
@@ -843,7 +854,17 @@ ac logs -n cpaas-system <infra-provider-manager-pod> --tail=200 | \
   grep -E 'ServiceAccount|sentry|<cluster-name>'
 ```
 
-`<namespace>` 对 `ac` 创建的集群为 `cpaas-system`。日志反复出现 `ServiceAccount "sentry" not found` 时，再检查导入（平台集群记录、`capi.cpaas.io/imported` 标签、`ClusterCredential`、业务集群中的 `cpaas-system/sentry` ServiceAccount），完整命令见 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/troubleshooting/troubleshoot-cluster-not-ready.html 。四项都通过说明导入已完成；任一项失败时联系技术支持。不要自行删除重建集群（会删除 IaaS 上的虚拟机）；重启 `global` 上的 cluster-transformer Pod 不会重新导入集群。
+`<namespace>` 对 `ac` 创建的集群为 `cpaas-system`。日志反复出现 `ServiceAccount "sentry" not found` 时，再检查导入（平台集群记录、`capi.cpaas.io/imported` 标签、`ClusterCredential`、业务集群中的 `cpaas-system/sentry` ServiceAccount），检查命令如下。四项都通过说明导入已完成；任一项失败时联系技术支持。不要自行删除重建集群（会删除 IaaS 上的虚拟机）；重启 `global` 上的 cluster-transformer Pod 不会重新导入集群。
+
+```bash
+ac config use-cluster global
+ac get cluster.platform.tkestack.io <cluster-name>
+ac -n cpaas-system get clusters.cluster.x-k8s.io <cluster-name> --show-labels
+ac get clustercredentials -A
+ac config sync
+ac config use-cluster <cluster-name> && ac -n cpaas-system get sa sentry
+ac config use-cluster global
+```
 
 **停在 Deleting**：`Cluster.status.phase` 为 `Deleting` 且不推进；finalizer 仍含 `capi.cpaas.io/imported`；`HCSMachine`、`HCSCluster`、`KubeadmControlPlane`、`MachineDeployment`、`Machine` 都已不存在；HCS 中该集群的 VM 已不存在。
 
@@ -862,7 +883,7 @@ ac get hcsmachines,hcsclusters -n <namespace>
 | 两个引用都为空 | 该集群以第三方集群方式接入，本节不适用 |
 | finalizer 不含 `capi.cpaas.io/imported` | 本节不适用，联系技术支持 |
 
-不要自行移除 `Cluster` 的 finalizer。完整说明见 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/troubleshooting/troubleshoot-cluster-stuck-deleting.html 。
+不要自行移除 `Cluster` 的 finalizer。
 
 ### 专用镜像仓库
 
@@ -879,7 +900,7 @@ ac get hcsmachines,hcsclusters -n <namespace>
 | 运行 | 控制面就绪但平台 Pod `ImagePullBackOff` | 仓库不可达或内容不全 | 在业务集群节点上重做仓库连通性检查，确认仓库内容和 Secret 中的凭据 |
 | 运行 | 平台集群记录上的 `cpaas.io/registry-address` 为空 | Secret 名称、命名空间或标签不对 | 确认后仍为空时联系技术支持 |
 
-完整列表见 https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/prepare/workload-cluster-image-registry.html （Troubleshooting 一节）。
+
 
 ### 节点运维
 
