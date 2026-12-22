@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：workload/install-config.yaml
+# 文件：workload/04-install-config.yaml
 # 用途：在 HCS 上创建业务集群（workload cluster）的 install-config.yaml 完整模板（ACP 4.5.1）。
 # 来源：
 #   模板与 HCS 字段（行注释中的 (1)-(17) 为原文编号）：

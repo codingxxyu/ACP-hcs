@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：global/machinehealthcheck-worker.yaml
+# 文件：workload/06-machinehealthcheck-worker.yaml
 # 用途：worker 节点（集群所有 MachineDeployment 的 Machine）的 MachineHealthCheck。节点 Ready 条件为 Unknown 或 False
 #       持续超过 timeout 后，Cluster API 修复该 Machine（默认创建新 Machine 替换）。
 # 来源：Configure a MachineHealthCheck 的 "Configure a MachineHealthCheck For a MachineDeployment" 代码块（逐字）
@@ -8,12 +8,11 @@
 #
 # 放在哪里：任一已 ac login 到平台的机器；资源创建在管理集群 global 的 cpaas-system 中，作用于 spec.clusterName。
 # 怎么用：原文没有给出创建命令（文档未说明）。原文前提：管理集群上至少已有一个 MachineDeployment 或 KubeadmControlPlane。
-#   用于 global 集群自身时，原文前提还要求：基础设施 provider 和 Cluster Bootstrap Provider 已装在 global 上
-#   （用 ac 安装在 HCS 上的 global 已具备）。
+#   作用于业务集群；资源本身仍创建在 global 上。
 #
-# 使用前必改（右侧为 global/README.md「环境参数表」中的行名）：
-#   <machinehealthcheck-name>   GW-17
-#   <cluster-name>              CL-16（global 侧固定为 global）
+# 使用前必改（右侧为 workload/README.md「环境参数表」中的行名）：
+#   <machinehealthcheck-name>   WW-17
+#   <cluster-name>              CL-11（业务集群名，同 install-config.yaml 的 cluster.clusterName）
 #
 # 标记：[必改] 环境相关、必须替换；[按需] 可选或有默认值；无标记的行不需要改。
 # 风险（原文）：MachineHealthCheck 依赖 Cluster API 滚动更新，原来挂载的盘被移除，新机器上换成新盘；
@@ -23,11 +22,11 @@
 apiVersion: cluster.x-k8s.io/v1beta1
 kind: MachineHealthCheck
 metadata:
-  # [必改] GW-17。自定名称。
+  # [必改] WW-17。自定名称。
   name: <machinehealthcheck-name>
   namespace: cpaas-system
 spec:
-  # [必改] CL-16。要检查的集群名（global 侧固定为 global）。
+  # [必改] CL-11。要检查的集群名（业务集群名，同 install-config.yaml 的 cluster.clusterName）。
   clusterName: <cluster-name>
   # [按需] 原文未说明该字段含义（Cluster API 字段，见 https://cluster-api.sigs.k8s.io/tasks/automated-machine-management/healthchecking）。
   nodeStartupTimeout: 30m

@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：workload/hcs-image-configmap.yaml.example
+# 文件：workload/02-hcs-image-configmap.yaml.example
 # 用途：为上传到 HCS 的每个 Alauda OS 镜像，在 global 集群 cpaas-system 中登记一个 image ConfigMap。
 #       创建集群不读取它；平台升级只能靠它找到各 Kubernetes 版本的镜像（ACP 无法发现 HCS 项目中的镜像）。
 #       每个 HCS 集群都需要，包括用 YAML 创建的集群（global 与业务集群）。

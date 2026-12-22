@@ -8,16 +8,30 @@
 
 ## 文件
 
-| 文件 | 用途 |
-|---|---|
-| [install-config.yaml](install-config.yaml) | 完整模板，复制到该集群的 `<install-dir>` 后填写 |
-| [hcs-credential.env.example](hcs-credential.env.example) | HCS 凭据模板；复制为 `hcs-credential.env`（被 `.gitignore` 忽略）后创建凭据 Secret |
-| [hcs-image-configmap.yaml.example](hcs-image-configmap.yaml.example) | image ConfigMap 模板：为每个上传到 HCS 的镜像登记，供平台升级定位镜像 |
-| [machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，创建完成后需要自动修复不健康控制面节点时用（见「部署后运维」） |
-| [machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml) | worker MachineHealthCheck，创建完成后用（见「部署后运维」） |
-| [new-worker-group.yaml](new-worker-group.yaml) | 新增 worker 节点组的四个对象，创建后需要独立地址、flavor 或可用区的 worker 时用（见「部署后运维」） |
+编号即执行顺序。每个模板复制一份改完再用；模板本身不含真实值。
 
-原文没有给出 YAML 的对象：HCS 凭据 Secret 本身（原文用 env 文件 + 命令创建）、image ConfigMap、RegistryCredential Secret。本仓库不提供它们的 YAML，下文给出原文的做法和地址。
+| 文件 | 用途 | 时机 | 要填的值（行名） |
+|---|---|---|---|
+| [01-hcs-credential.env.example](01-hcs-credential.env.example) | HCS 凭据模板；复制为 `hcs-credential.env`（被 `.gitignore` 忽略）创建凭据 Secret | 步骤 1 | HCS-01 ~ HCS-06；命令中的 Secret 名 = CL-15 |
+| [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example) | image ConfigMap 模板：每个上传到 HCS 的镜像一份，供平台升级定位镜像 | 步骤 2 | IMG-01 ~ IMG-07 |
+| [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) | 专用仓库的 RegistryCredential Secret | 步骤 3，仅 REG-04 = 专用仓库 | REG-05 ~ REG-08 |
+| [04-install-config.yaml](04-install-config.yaml) | 完整模板，复制到该集群的 `<install-dir>` 后填写 | 步骤 4 | 文件头「使用前必改」清单 → 参数表行名 |
+| [05-machinehealthcheck-control-plane.yaml](05-machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，创建完成后需要自动修复不健康控制面节点时用 | 部署后运维 | WCP-17；`<cluster-name>` = CL-11 |
+| [06-machinehealthcheck-worker.yaml](06-machinehealthcheck-worker.yaml) | worker MachineHealthCheck，创建完成后用 | 部署后运维 | WW-17；`<cluster-name>` = CL-11 |
+| [07-new-worker-group.yaml](07-new-worker-group.yaml) | 新增 worker 节点组的四个对象，创建后需要独立地址、flavor 或可用区的 worker 时用 | 部署后运维 | WW-18 ~ WW-27 |
+
+HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创建，不用 `ac apply`（避免 secret key 进入 `last-applied-configuration` 注解），因此只提供 env 模板 `01-`，不提供其 Secret YAML。image ConfigMap 和 RegistryCredential Secret 原文只给了生成器输出和 how-to 页，本仓库已逐字整理成 `02-`、`03-` 两个模板。
+
+### Secret 清单
+
+部署涉及的 Secret（不含业务负载的）：
+
+| Secret | 谁创建 | 来源 / 要填的值 | 说明 |
+|---|---|---|---|
+| 凭据 Secret（CL-15） | 你：[01-hcs-credential.env.example](01-hcs-credential.env.example) → `ac create secret generic … --from-env-file` | HCS-01 ~ HCS-06 | `credentialRef` 引用；`ac` 不渲染不删除；不要用 `ac apply` 创建；一个 Secret 可多集群共用 |
+| RegistryCredential（REG-05） | 你：[03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) → `ac apply -f` | REG-05 ~ REG-08 | 仅专用仓库时；两个 label 和 `registry` 键必填 |
+| `public-registry-credential` | 平台创建 | 无 | 默认继承方式下检查 `registry` 键存在 |
+| 加密 Secret | `ac` 生成 | CL-14（不写则自动生成） | 只保存在 `<install-dir>/manifests/`，必须保留该目录 |
 
 ## 部署总览
 
@@ -100,13 +114,13 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 ### 1.4 业务集群额外需要
 
-- [ ] **HCS 凭据 Secret**：在 `global` 的 `cpaas-system` 中创建（第 3 节步骤 1，CL-15）。
+- [ ] **HCS 凭据 Secret**：在 `global` 的 `cpaas-system` 中创建（第 3 节步骤 1，模板 [01-hcs-credential.env.example](01-hcs-credential.env.example)，CL-15）。
 - [ ] **image ConfigMap**：每个上传到 HCS 的镜像都在 `global` 上登记一个 image ConfigMap。创建集群不读取它，但以后平台升级只能从这些 ConfigMap 找到各 Kubernetes 版本的镜像，缺少时升级找不到镜像（第 3 节步骤 2）。
 - [ ] **网络**：`global` 节点能访问业务集群 VIP 的 `6443`、`11780`。
 
 ## 2. 环境参数表（部署前填写）
 
-交付时先填这张表，再用表里的值替换 YAML 占位符。表中「对应位置」`W:` 指 [install-config.yaml](install-config.yaml)，其他文件写出文件名。
+交付时先填这张表，再用表里的值替换 YAML 占位符。表中「对应位置」`W:` 指 [04-install-config.yaml](04-install-config.yaml)，其他文件写出文件名。
 
 - 「必改」行必须填写；「按需」行有默认值或可选，不填即用默认值或不启用。
 - 本表含密码和 AK/SK。填好的表不要提交到仓库，按项目要求另行保存；仓库中只保留空表。
@@ -124,7 +138,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
-| HCS-01 | HCS Access Key | **My Settings** > **Access Keys**（必改） | `<access-key>` | [hcs-credential.env.example](hcs-credential.env.example): `accessKey` | |
+| HCS-01 | HCS Access Key | **My Settings** > **Access Keys**（必改） | `<access-key>` | [01-hcs-credential.env.example](01-hcs-credential.env.example): `accessKey` | |
 | HCS-02 | HCS Secret Key | 同上，安全传递（必改） | `<secret-key>` | env: `secretKey` | |
 | HCS-03 | Project ID | **My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名（必改） | `<project-id>` | env: `projectID` | |
 | HCS-04 | Region | region 的 API 值，租户界面查不到，向 HCS 管理员获取（必改） | `<region>` | env: `region` | |
@@ -168,7 +182,10 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
 | REG-04 | 业务集群仓库方式 | 继承 `global` 仓库（默认），或专用仓库；创建后不能更换（按需） | 继承 / 专用 | W: 是否启用 `cluster.registrySecretRef` | |
-| REG-05 | 专用仓库凭据 Secret 名 | 仅 REG-04 选专用仓库时；最多 63 字符（按需） | `<registry-secret-name>` | W: `cluster.registrySecretRef.name`（注释） | |
+| REG-05 | 专用仓库凭据 Secret 名 | 仅 REG-04 选专用仓库时；最多 63 字符（按需） | `<registry-secret-name>` | W: `cluster.registrySecretRef.name`（注释）；[03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example): `metadata.name` | |
+| REG-06 | 专用仓库地址 | 仅专用仓库时；只有 `host[:port]`，不带 scheme、路径和结尾 `/`（按需） | `<registry-host>:<port>` | [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example): `stringData.registry` | |
+| REG-07 | 专用仓库用户名 | 与 REG-08 同时填写或同时删除（按需） | `<user>` | 同上：`stringData.username` | |
+| REG-08 | 专用仓库密码 | 同上 | `<password>` | 同上：`stringData.password` | |
 
 ### workload 控制面
 
@@ -189,7 +206,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | WCP-14 | 控制面节点 1 | 同上（必改） | `<cp-1-hostname>` / `<cp-1-ip>` | W: `controlPlane.hosts[1]` | |
 | WCP-15 | 控制面节点 2 | 同上（必改） | `<cp-2-hostname>` / `<cp-2-ip>` | W: `controlPlane.hosts[2]` | |
 | WCP-16 | 附加网卡 IP | 每节点每块附加网卡一个，按顺序（按需） | `[<cp-0-nic2-ip>]` | W: `controlPlane.hosts[].additionalIps` | |
-| WCP-17 | 控制面 MHC 名称 | （按需，创建后） | `<control-plane-machinehealthcheck-name>` | [machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml): `metadata.name` | |
+| WCP-17 | 控制面 MHC 名称 | （按需，创建后） | `<control-plane-machinehealthcheck-name>` | [05-machinehealthcheck-control-plane.yaml](05-machinehealthcheck-control-plane.yaml): `metadata.name` | |
 
 ### workload worker
 
@@ -210,8 +227,8 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | WW-14 | worker 节点 1 | 同上（必改） | `<worker-1-hostname>` / `<worker-1-ip>` | W: `computes[].hosts[1]` | |
 | WW-15 | worker 节点 2 | 同上（必改） | `<worker-2-hostname>` / `<worker-2-ip>` | W: `computes[].hosts[2]` | |
 | WW-16 | 附加网卡 IP | （按需） | `[<worker-0-nic2-ip>]` | W: `computes[].hosts[].additionalIps` | |
-| WW-17 | worker MHC 名称 | （按需，创建后） | `<machinehealthcheck-name>` | [machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml): `metadata.name` | |
-| WW-18 | 新节点组名 | 创建后新增节点组时（按需） | `<new-group>` | [new-worker-group.yaml](new-worker-group.yaml): 各对象 `metadata.name` | |
+| WW-17 | worker MHC 名称 | （按需，创建后） | `<machinehealthcheck-name>` | [06-machinehealthcheck-worker.yaml](06-machinehealthcheck-worker.yaml): `metadata.name` | |
+| WW-18 | 新节点组名 | 创建后新增节点组时（按需） | `<new-group>` | [07-new-worker-group.yaml](07-new-worker-group.yaml): 各对象 `metadata.name` | |
 | WW-19 | 新节点组节点数 | （按需） | `<replicas>` | 同上 `MachineDeployment.spec.replicas` | |
 | WW-20 | 新节点组节点 | 每节点主机名 / IP（按需） | `<worker-hostname-1>` / `<worker-ip-1>` | 同上 `HCSMachineConfigPool.spec.configs[]` | |
 | WW-21 | 新节点组子网 | 须在 `HCSCluster <cluster-name>` 的 `spec.network.subnets` 中（按需） | `<subnet-name>` | 同上 `configs[].networks[].subnetName` | |
@@ -224,7 +241,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 ### image ConfigMap
 
-每个上传到 HCS 的镜像都要在 `global` 集群 `cpaas-system` 登记一个 image ConfigMap（每镜像一个，每种架构一个）。字段来自 [hcs-image-configmap.yaml.example](hcs-image-configmap.yaml.example) 的占位符，用途见第 3 节步骤 2。
+每个上传到 HCS 的镜像都要在 `global` 集群 `cpaas-system` 登记一个 image ConfigMap（每镜像一个，每种架构一个）。字段来自 [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example) 的占位符，用途见第 3 节步骤 2。
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -249,7 +266,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 1. 从模板生成 env 文件（去掉注释行；`ac` 是否忽略 `--from-env-file` 中以 `#` 开头的行原文未说明，本仓库辅助命令）：
 
    ```bash
-   grep -v '^#' workload/hcs-credential.env.example > hcs-credential.env
+   grep -v '^#' workload/01-hcs-credential.env.example > hcs-credential.env
    ```
 
 2. 在编辑器中填入 HCS-01 ~ HCS-06，不要在 shell 提示符下输入（shell 会把 secret key 记进历史）。每行 `key=value`，不要加引号（`ac` 会把引号当作值的一部分）；值中可以含 `=`，只有每行第一个 `=` 分隔键和值。
@@ -278,9 +295,9 @@ ac -n cpaas-system get secret <credential-secret-name>
 
 上传镜像到 HCS 的同时，在 `global` 上为每个镜像登记一个 ConfigMap。创建集群不读取这些 ConfigMap，但平台升级只能从它们获知各 Kubernetes 版本的镜像（ACP 无法发现 HCS 项目中的镜像）；不登记，以后升级找不到镜像。原文写明「每个 HCS 集群都需要」，包括用 YAML 创建的集群。
 
-模板见本仓库 [hcs-image-configmap.yaml.example](hcs-image-configmap.yaml.example)（4.5.1 生成器输出的逐字内容）。操作为：
+模板见本仓库 [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example)（4.5.1 生成器输出的逐字内容）。操作为：
 
-1. 复制 `hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
+1. 复制 `02-hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
 2. 先执行 `ac config use-cluster global`，再 `ac apply -f hcs-image-configmap.yaml`。每种架构一个 ConfigMap。
 
 规则：每个镜像一个、每种架构一个、每个 ACP 版本每种架构只登记一个，保留早期 ACP 版本的 ConfigMap；名称 `hcs-vm-template-<os>-<arch-in-name>-v<acp-version>`（名称中 `x86_64` 写作 `x86-64`）；label `cpaas.io/hcs-vm-template` 的值必须等于 HCS 中的镜像名；混合 x86_64 与 aarch64 节点池的集群，每个 ConfigMap 都必须设置 `architecture`。
@@ -325,7 +342,7 @@ ac get secret public-registry-credential -n cpaas-system \
    ```
 
    输出 `200` 或 `401` 时继续。
-2. 创建 RegistryCredential Secret（名称 REG-05）。原文要求：带标签 `capi.cpaas.io/provider=registry-credential`；有 `registry` 键（地址不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。创建步骤在 Create a Registry Credential（https://docs.alauda.io/container_platform/4.5/workload_clusters/how_to/create_registry_credential.html ），Secret 的 YAML 原文未给出。
+2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：复制为 `registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板逐字整理自 Create a Registry Credential（https://docs.alauda.io/container_platform/4.5/workload_clusters/how_to/create_registry_credential.html ）：type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
 3. 在步骤 4 中取消 `install-config.yaml` 的 `registrySecretRef` 注释块，`name` 填 REG-05，`namespace` 保持 `cpaas-system`。
 
 绑定覆盖平台在业务集群上安装和管理的组件（如 Kube-OVN 和下发的平台模块）；不覆盖 kubeadm 管理的镜像（kube-apiserver、kube-controller-manager、kube-scheduler、etcd、CoreDNS、kube-proxy，由 Alauda OS 镜像预置）、pause 镜像和业务负载镜像。
@@ -336,7 +353,7 @@ ac get secret public-registry-credential -n cpaas-system \
 
    ```bash
    mkdir -p <install-dir>
-   cp workload/install-config.yaml <install-dir>/install-config.yaml
+   cp workload/04-install-config.yaml <install-dir>/install-config.yaml
    chmod 600 <install-dir>/install-config.yaml
    ```
 
@@ -434,7 +451,7 @@ ac adm alpha cluster wait-for install-complete --cluster <cluster-name>   # wait
 
 ## 4. install-config.yaml 改值说明
 
-每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [install-config.yaml](install-config.yaml) 的行注释中，填写时以注释为准。与 `global` 的文件不同：没有 `global` 段、`deployMode` 和 `provider.hcs.credential`。跨字段规则汇总：
+每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [04-install-config.yaml](04-install-config.yaml) 的行注释中，填写时以注释为准。与 `global` 的文件不同：没有 `global` 段、`deployMode` 和 `provider.hcs.credential`。跨字段规则汇总：
 
 - `cluster.clusterName` 渲染为 `Cluster` 和 `HCSCluster` 的名称，其他对象以 `<cluster-name>-` 为前缀。
 - `credentialRef.namespace` 只能是 `cpaas-system`；`ac` 不渲染也不删除该 Secret。
@@ -517,7 +534,7 @@ ac -n cpaas-system get machinedeployment <cluster-name>-worker \
 
 ### 控制面 ELB 与 VIP
 
-字段：`provider.hcs.elb`（原文编号 5），各字段与规划行的对应见 [install-config.yaml](install-config.yaml) 行注释和参数表 NET-24 ~ NET-29。
+字段：`provider.hcs.elb`（原文编号 5），各字段与规划行的对应见 [04-install-config.yaml](04-install-config.yaml) 行注释和参数表 NET-24 ~ NET-29。
 
 - Provider 为 Kubernetes API server 创建 ELB 并拥有其 VIP，ELB 使用 Hybrid Load Balancing 和 `l4`、`l7` 中的固定地址。集群创建后不要在 provider 创建的 ELB 上关闭 Hybrid Load Balancing。
 - Provider 根据 ELB 设置 Cluster Endpoint。不要设置 `provider.hcs.elb.vipDomainName`。`ac` 不在 `HCSCluster` 中写 `controlPlaneEndpoint`；`cluster.network.loadBalancer` 会被拒绝。
@@ -667,7 +684,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 ### 新增 worker 节点组
 
-用于需要独立地址、flavor 或可用区的 worker。YAML：[new-worker-group.yaml](new-worker-group.yaml)。
+用于需要独立地址、flavor 或可用区的 worker。YAML：[07-new-worker-group.yaml](07-new-worker-group.yaml)。
 
 1. **准备子网**：节点组使用的每个子网都必须在 `HCSCluster <cluster-name>` 的 `spec.network.subnets` 中（`create` 不再修改这个列表）。未列出时先在 VPC 中创建子网，再加入：
 
@@ -693,7 +710,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    第一条输出 `<kubernetes-version>`、`<machine-template-name>`、`<bootstrap-template-name>`。
 
-3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**：占位符清单、含义与规划行（WW-18 ~ WW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
+3. **填写 [07-new-worker-group.yaml](07-new-worker-group.yaml)**：占位符清单、含义与规划行（WW-18 ~ WW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
 
    - 不要设置 `providerID` 或 `serverId`。`/var/cpaas` 放在 `persistentDisks[]`，不要放在 `dataVolumes[]`。
    - **原文不一致（保留）**：原文说明 Kubernetes 1.35 及以上的 kubelet 配置补丁需要 `"imagePullCredentialsVerificationPolicy": "NeverVerify"`，而原文示例的补丁没有这一项；ACP 4.5 对应 Kubernetes 1.36。`<bootstrap-template-name>` 中与示例不同的字段以它为准，所以 `KubeadmConfigTemplate` 以第 2 步读出的已有模板为准。
@@ -702,7 +719,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    ```bash
    ac config use-cluster global
-   ac apply -f new-worker-group.yaml
+   ac apply -f 07-new-worker-group.yaml
    ac -n cpaas-system get machines.cluster.x-k8s.io \
      -l cluster.x-k8s.io/deployment-name=<cluster-name>-<new-group> -w
    ```
@@ -731,7 +748,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 ### MachineHealthCheck
 
-**控制面**：[machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml)，`<cluster-name>` 填业务集群名（CL-11），名称见 WCP-17。
+**控制面**：[05-machinehealthcheck-control-plane.yaml](05-machinehealthcheck-control-plane.yaml)，`<cluster-name>` 填业务集群名（CL-11），名称见 WCP-17。
 
 - 定义在管理集群（`global`）上，作用于该业务集群：节点 `Ready` 为 `Unknown` 或 `"False"` 持续 `600s` 后 Machine 被修复（默认创建新 Machine 替换）。
 - 前提：管理集群上至少已有一个 `MachineDeployment` 或 `KubeadmControlPlane`。
@@ -739,7 +756,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 - 它依赖 Cluster API 滚动更新：原来挂载的盘被移除，新机器上换成新盘。
 - 风险：不健康节点恰为 etcd leader 且其 `kubelet` 不可用时，自动修复可能失败；超时过短或配置错误可能移除多个控制面节点，破坏 etcd quorum。
 
-**worker**：[machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml)，`<cluster-name>` 填业务集群名（CL-11），名称见 WW-17。
+**worker**：[06-machinehealthcheck-worker.yaml](06-machinehealthcheck-worker.yaml)，`<cluster-name>` 填业务集群名（CL-11），名称见 WW-17。
 
 - 选择器为 `cluster.x-k8s.io/deployment-name` 存在，即各 `MachineDeployment` 的 Machine；`nodeStartupTimeout: 30m`；`Ready` 为 `Unknown` 或 `"False"` 持续 `600s` 视为不健康。
 - 定义在管理集群（`global`）上，作用于该业务集群。
@@ -855,8 +872,9 @@ ac get hcsmachines,hcsclusters -n <namespace>
 |---|---|---|---|
 | 预检 | `Secret cpaas-system/public-registry-credential …: the workload cluster registry cannot be derived` | 未设 `registrySecretRef` 时无法推导仓库 | 联系技术支持 |
 | 预检 | `Secret cpaas-system/<registry-credential-name> does not exist …` | Secret 未创建 | 创建 Secret 后重跑 `create` |
-| 预检 | `… must have label capi.cpaas.io/provider="registry-credential" …` | 缺标签 | 按 Create a Registry Credential 加上标签后重跑 |
-| 预检 | `… has no "registry" key …`、`… has an invalid "registry" value …`、`… keys "username" and "password" must either both be set or both be empty` | Secret 内容不合规 | 修正 Secret 后重跑 |
+| 预检 | `… must have label capi.cpaas.io/provider="registry-credential" …` | 缺标签 | 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 补上标签后重跑 |
+| 预检 | Secret 缺 `cpaas.io/registry-credential-format` 标签（本仓库按 how-to 页补充，原文排障列表未列出） | 没有 `direct` 标签时平台按旧加密格式解析 | 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 补上标签后重跑 |
+| 预检 | `… has no "registry" key …`、`… has an invalid "registry" value …`、`… keys "username" and "password" must either both be set or both be empty` | Secret 内容不合规 | 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 修正后重跑 |
 | 预检 | `cluster.registrySecretRef.namespace must be "cpaas-system" …` | 命名空间错误 | `namespace: cpaas-system`，Secret 建在该命名空间 |
 | 运行 | 控制面就绪但平台 Pod `ImagePullBackOff` | 仓库不可达或内容不全 | 在业务集群节点上重做仓库连通性检查，确认仓库内容和 Secret 中的凭据 |
 | 运行 | 平台集群记录上的 `cpaas.io/registry-address` 为空 | Secret 名称、命名空间或标签不对 | 确认后仍为空时联系技术支持 |

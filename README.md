@@ -18,19 +18,23 @@
 ├── .gitignore                   忽略真实凭据、kubeconfig、私钥、安装目录输出
 ├── global/                      先部署这一套
 │   ├── README.md                global 集群完整部署文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
-│   ├── install-config.yaml      global 完整模板
-│   ├── machinehealthcheck-control-plane.yaml
-│   ├── machinehealthcheck-worker.yaml
-│   └── new-worker-group.yaml
+│   ├── 01-mirror-registry-auth.txt.example      离线仓库凭据模板（两行：用户名 / 密码）
+│   ├── 02-install-config.yaml   global 完整模板
+│   ├── 03-machinehealthcheck-control-plane.yaml
+│   ├── 04-machinehealthcheck-worker.yaml
+│   └── 05-new-worker-group.yaml
 └── workload/                    global 完成后部署
     ├── README.md                业务集群完整部署文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
-    ├── install-config.yaml      业务集群完整模板
-    ├── hcs-credential.env.example       HCS 凭据模板（真实文件 hcs-credential.env 不入库）
-    ├── hcs-image-configmap.yaml.example image ConfigMap 模板（镜像登记，供平台升级定位镜像）
-    ├── machinehealthcheck-control-plane.yaml
-    ├── machinehealthcheck-worker.yaml
-    └── new-worker-group.yaml
+    ├── 01-hcs-credential.env.example       HCS 凭据模板（真实文件 hcs-credential.env 不入库）
+    ├── 02-hcs-image-configmap.yaml.example image ConfigMap 模板（镜像登记，供平台升级定位镜像）
+    ├── 03-registry-credential-secret.yaml.example 专用仓库 RegistryCredential Secret 模板
+    ├── 04-install-config.yaml   业务集群完整模板
+    ├── 05-machinehealthcheck-control-plane.yaml
+    ├── 06-machinehealthcheck-worker.yaml
+    └── 07-new-worker-group.yaml
 ```
+
+每个目录内 YAML/凭据文件的编号即执行顺序（`01` 最早用），两个目录的 MD 顶部「文件」清单逐文件列出「要填的值」对应的环境参数表行名。
 
 ## 部署流程
 

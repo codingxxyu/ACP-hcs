@@ -8,12 +8,25 @@
 
 ## 文件
 
-| 文件 | 用途 |
-|---|---|
-| [install-config.yaml](install-config.yaml) | 完整模板，复制到 bootstrap 节点的 `<install-dir>` 后填写 |
-| [machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，安装完成后需要自动修复不健康控制面节点时用（见「部署后运维」） |
-| [machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml) | worker MachineHealthCheck，安装完成后用（见「部署后运维」） |
-| [new-worker-group.yaml](new-worker-group.yaml) | 新增 worker 节点组的四个对象，安装后需要独立地址、flavor 或可用区的 worker 时用（见「部署后运维」） |
+编号即执行顺序。每个模板复制一份改完再用；模板本身不含真实值。
+
+| 文件 | 用途 | 时机 | 要填的值（行名） |
+|---|---|---|---|
+| [01-mirror-registry-auth.txt.example](01-mirror-registry-auth.txt.example) | mirror-registry 仓库凭据文件：只有两行，第 1 行用户名、第 2 行密码 | 前置条件 1.2，仅无外部镜像仓库（离线）时 | REG-02 / REG-03 |
+| [02-install-config.yaml](02-install-config.yaml) | 完整模板，复制到 bootstrap 节点的 `<install-dir>` 后填写 | 步骤 4 | 文件头「使用前必改」清单 → 参数表行名 |
+| [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，安装完成后需要自动修复不健康控制面节点时用 | 部署后运维 | GCP-17；`<cluster-name>` = `global` |
+| [04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) | worker MachineHealthCheck，安装完成后用 | 部署后运维 | GW-17；`<cluster-name>` = `global` |
+| [05-new-worker-group.yaml](05-new-worker-group.yaml) | 新增 worker 节点组的四个对象，安装后需要独立地址、flavor 或可用区的 worker 时用 | 部署后运维 | GW-18 ~ GW-27 |
+
+### Secret 清单
+
+部署涉及的 Secret（不含业务负载的）：
+
+| Secret | 谁创建 | 来源 / 要填的值 | 说明 |
+|---|---|---|---|
+| `global-credential` | `ac` 渲染 | [02-install-config.yaml](02-install-config.yaml) 的 `provider.hcs.credential`（HCS-01 ~ HCS-06） | `HCSCluster.spec.identityRef` 引用；修改 IaaS 密码时需要更新（方法原文未说明）；不要删除，否则无法创建新的控制面机器 |
+| `global-encryption-provider-config` | `ac` 渲染 | 自动生成 | 加密配置，`HCSCluster` 引用；不要删除 |
+| `global-registry-auth` | 安装流程创建 | [02-install-config.yaml](02-install-config.yaml) 的 `global.registry`（REG-02 / REG-03） | 使用认证仓库时在验证阶段确认存在，不要打印内容 |
 
 ## 部署总览
 
@@ -70,8 +83,9 @@
 - [ ] **无镜像仓库时（离线）**：bootstrap 节点兼作 mirror-registry（平台自带的小型镜像仓库，默认监听 `443`，仅 HTTPS）。从 Customer Portal 的 Core Package 下载页下载 `mirror-registry-<version>.<arch>.tar.gz`，解压后安装：
 
   ```bash
-  # 凭据文件：第 1 行用户名、第 2 行密码（--auth-file 首次安装必填）
-  ./mirror-registry install --auth-file <credentials-file> \
+  # 凭据文件用仓库的 01-mirror-registry-auth.txt.example（只有两行：
+  # 第 1 行用户名 = REG-02、第 2 行密码 = REG-03；--auth-file 首次安装必填）
+  ./mirror-registry install --auth-file mirror-registry-auth.txt \
     --data-dir /cpaas/registry --listen 8443   # --data-dir 建议 LVM 挂载点；--listen 默认 443
   ```
 
@@ -186,7 +200,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 
 ## 2. 环境参数表（部署前填写）
 
-交付时先填这张表，再用表里的值替换 YAML 占位符。表中「对应位置」`G:` 指 [install-config.yaml](install-config.yaml)，其他文件写出文件名。
+交付时先填这张表，再用表里的值替换 YAML 占位符。表中「对应位置」`G:` 指 [02-install-config.yaml](02-install-config.yaml)，其他文件写出文件名。
 
 - 「必改」行必须填写；「按需」行有默认值或可选，不填即用默认值或不启用。
 - 本表含密码和 AK/SK。填好的表不要提交到仓库，按项目要求另行保存；仓库中只保留空表。
@@ -249,7 +263,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | CL-08 | PKCS#12 密码 | （按需） | `<password>` | G: `global.platform.cert.pkcs12Password`（注释） | |
 | CL-09 | global SSH 公钥 | 节点 `boot` 用户（必改） | `<ssh-public-key>` | G: `cluster.sshKeys` | |
 | CL-10 | global NTP | 为空时用镜像的时间配置（按需） | `[]`（默认） | G: `cluster.ntpServers` | |
-| CL-16 | global 集群名 | 固定为 `global`，不需填写 | `global` | [new-worker-group.yaml](new-worker-group.yaml)、[machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml)、[machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml) 的 `<cluster-name>` | `global` |
+| CL-16 | global 集群名 | 固定为 `global`，不需填写 | `global` | [05-new-worker-group.yaml](05-new-worker-group.yaml)、[03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml)、[04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) 的 `<cluster-name>` | `global` |
 
 ### 镜像仓库
 
@@ -279,7 +293,7 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | GCP-14 | 控制面节点 1 | 同上（必改） | `<cp-1-hostname>` / `<cp-1-ip>` | G: `controlPlane.hosts[1]` | |
 | GCP-15 | 控制面节点 2 | 同上（必改） | `<cp-2-hostname>` / `<cp-2-ip>` | G: `controlPlane.hosts[2]` | |
 | GCP-16 | 附加网卡 IP | 每节点每块附加网卡一个，按顺序（按需） | `[<cp-0-nic2-ip>]` | G: `controlPlane.hosts[].additionalIps` | |
-| GCP-17 | 控制面 MHC 名称 | （按需，安装后） | `<control-plane-machinehealthcheck-name>` | [machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml): `metadata.name` | |
+| GCP-17 | 控制面 MHC 名称 | （按需，安装后） | `<control-plane-machinehealthcheck-name>` | [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml): `metadata.name` | |
 
 ### global worker
 
@@ -301,8 +315,8 @@ Node Ports 明细见 https://docs.alauda.io/container_platform/4.5/install/prepa
 | GW-14 | worker 节点 1 | 同上（必改） | `<worker-1-hostname>` / `<worker-1-ip>` | G: `computes[].hosts[1]` | |
 | GW-15 | worker 节点 2 | 同上（必改） | `<worker-2-hostname>` / `<worker-2-ip>` | G: `computes[].hosts[2]` | |
 | GW-16 | 附加网卡 IP | （按需） | `[<worker-0-nic2-ip>]` | G: `computes[].hosts[].additionalIps` | |
-| GW-17 | worker MHC 名称 | （按需，安装后） | `<machinehealthcheck-name>` | [machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml): `metadata.name` | |
-| GW-18 | 新节点组名 | 安装后新增节点组时（按需） | `<new-group>` | [new-worker-group.yaml](new-worker-group.yaml): 各对象 `metadata.name` | |
+| GW-17 | worker MHC 名称 | （按需，安装后） | `<machinehealthcheck-name>` | [04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml): `metadata.name` | |
+| GW-18 | 新节点组名 | 安装后新增节点组时（按需） | `<new-group>` | [05-new-worker-group.yaml](05-new-worker-group.yaml): 各对象 `metadata.name` | |
 | GW-19 | 新节点组节点数 | （按需） | `<replicas>` | 同上 `MachineDeployment.spec.replicas` | |
 | GW-20 | 新节点组节点 | 每节点主机名 / IP（按需） | `<worker-hostname-1>` / `<worker-ip-1>` | 同上 `HCSMachineConfigPool.spec.configs[]` | |
 | GW-21 | 新节点组子网 | 须在 `HCSCluster global` 的 `spec.network.subnets` 中（按需） | `<subnet-name>` | 同上 `configs[].networks[].subnetName` | |
@@ -364,10 +378,10 @@ mkdir -p <install-dir>     # 原文示例 /root/global-install
 
 ### 步骤 4. 复制并修改 install-config.yaml
 
-1. 把本仓库的 [install-config.yaml](install-config.yaml) 传到 bootstrap 节点，复制为 `<install-dir>/install-config.yaml` 并设为私有：
+1. 把本仓库的 [02-install-config.yaml](02-install-config.yaml) 传到 bootstrap 节点，复制为 `<install-dir>/install-config.yaml` 并设为私有：
 
    ```bash
-   cp global/install-config.yaml <install-dir>/install-config.yaml
+   cp global/02-install-config.yaml <install-dir>/install-config.yaml
    chmod 600 <install-dir>/install-config.yaml
    ```
 
@@ -555,7 +569,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 ## 4. install-config.yaml 改值说明
 
-每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [install-config.yaml](install-config.yaml) 的行注释中，填写时以注释为准。跨字段规则汇总：
+每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [02-install-config.yaml](02-install-config.yaml) 的行注释中，填写时以注释为准。跨字段规则汇总：
 
 - `global.registry.username` / `password` 同时设置，或同时删除（匿名）；不能只设一个。
 - `global.platform.cert` 覆盖 `address` 和 `extraAddresses` 中的域名；用自签名时删除整个 `cert` 字段；PKCS#12 含 CA 链会被拒绝。
@@ -630,7 +644,7 @@ ac -n cpaas-system get machinedeployment global-worker \
 
 ### 控制面 ELB 与 VIP
 
-字段：`provider.hcs.elb`（原文编号 6），各字段与规划行的对应见 [install-config.yaml](install-config.yaml) 行注释和参数表 NET-04 ~ NET-09。
+字段：`provider.hcs.elb`（原文编号 6），各字段与规划行的对应见 [02-install-config.yaml](02-install-config.yaml) 行注释和参数表 NET-04 ~ NET-09。
 
 - ELB 由 provider 创建并拥有其 VIP；Cluster Endpoint 由 provider 根据 ELB 设置，`ac` 不在 `HCSCluster` 中写 `controlPlaneEndpoint`。不需要自备负载均衡器；`cluster.network.loadBalancer` 会被拒绝。
 - `global` 集群的 ELB 监听 `6443`、`11780`、`11443`、`2379`、`443`，安全组需放行 ELB 到控制面节点的这些端口（`11443` 的原文不一致见 1.6 节）。
@@ -781,7 +795,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 ### 新增 worker 节点组
 
-用于需要独立地址、flavor 或可用区的 worker。YAML：[new-worker-group.yaml](new-worker-group.yaml)。
+用于需要独立地址、flavor 或可用区的 worker。YAML：[05-new-worker-group.yaml](05-new-worker-group.yaml)。
 
 1. **准备子网**：节点组使用的每个子网都必须在 `HCSCluster global` 的 `spec.network.subnets` 中（`create` 不再修改这个列表）。未列出时先在 VPC 中创建子网，再加入：
 
@@ -807,7 +821,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    第一条输出 `<kubernetes-version>`、`<machine-template-name>`、`<bootstrap-template-name>`。
 
-3. **填写 [new-worker-group.yaml](new-worker-group.yaml)**：占位符清单、含义与规划行（GW-18 ~ GW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
+3. **填写 [05-new-worker-group.yaml](05-new-worker-group.yaml)**：占位符清单、含义与规划行（GW-18 ~ GW-27）见该 YAML 文件头「使用前必改」和各行 `[必改]` 注释，照填即可。
 
    - 不要设置 `providerID` 或 `serverId`。`/var/cpaas` 放在 `persistentDisks[]`，不要放在 `dataVolumes[]`。
    - **原文不一致（保留）**：原文说明 Kubernetes 1.35 及以上的 kubelet 配置补丁需要 `"imagePullCredentialsVerificationPolicy": "NeverVerify"`，而原文示例的补丁没有这一项；ACP 4.5 对应 Kubernetes 1.36。`<bootstrap-template-name>` 中与示例不同的字段以它为准，所以 `KubeadmConfigTemplate` 以第 2 步读出的已有模板为准。
@@ -816,7 +830,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
    ```bash
    ac config use-cluster global
-   ac apply -f new-worker-group.yaml
+   ac apply -f 05-new-worker-group.yaml
    ac -n cpaas-system get machines.cluster.x-k8s.io \
      -l cluster.x-k8s.io/deployment-name=global-<new-group> -w
    ```
@@ -845,7 +859,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 ### MachineHealthCheck
 
-**控制面**：[machinehealthcheck-control-plane.yaml](machinehealthcheck-control-plane.yaml)，`<cluster-name>` 填 `global`，名称见 GCP-17。
+**控制面**：[03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml)，`<cluster-name>` 填 `global`，名称见 GCP-17。
 
 - 定义在管理集群上，作用于某个集群；对 `global` 自身，管理集群就是 `global`。节点 `Ready` 为 `Unknown` 或 `"False"` 持续 `600s` 后 Machine 被修复（默认创建新 Machine 替换）。
 - 前提：管理集群上至少已有一个 `MachineDeployment` 或 `KubeadmControlPlane`；用于 `global` 自身时，基础设施 provider 和 Cluster Bootstrap Provider 必须已装在 `global` 上。
@@ -853,7 +867,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 - 它依赖 Cluster API 滚动更新：原来挂载的盘被移除，新机器上换成新盘。
 - 风险：不健康节点恰为 etcd leader 且其 `kubelet` 不可用时，自动修复可能失败；超时过短或配置错误可能移除多个控制面节点，破坏 etcd quorum。
 
-**worker**：[machinehealthcheck-worker.yaml](machinehealthcheck-worker.yaml)，`<cluster-name>` 填 `global`，名称见 GW-17。
+**worker**：[04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml)，`<cluster-name>` 填 `global`，名称见 GW-17。
 
 - 选择器为 `cluster.x-k8s.io/deployment-name` 存在，即各 `MachineDeployment` 的 Machine；`nodeStartupTimeout: 30m`；`Ready` 为 `Unknown` 或 `"False"` 持续 `600s` 视为不健康。
 - 前提与风险同上；原文未说明池管理持久盘（var-cpaas）在此场景下是否随替换保留。
