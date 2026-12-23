@@ -274,6 +274,8 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 
 业务集群通过名称引用 `global` 集群 `cpaas-system` 中的凭据 Secret，自身不保存内联凭据。
 
+本项目约定 Secret 名为 `<cluster-name>-hcs`（例如集群名 `prod01` 时为 `prod01-hcs`），并与步骤 4 的 `credentialRef.name` 保持一致。这只是本项目的命名约定：平台允许其他名称，也允许多个集群共用一个 Secret。
+
 1. 从模板生成 env 文件（去掉注释行；`ac` 是否忽略 `--from-env-file` 中以 `#` 开头的行原文未说明，本仓库辅助命令）：
 
    ```bash
@@ -310,6 +312,12 @@ ac -n cpaas-system get secret <credential-secret-name>
 
 1. 复制 `02-hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
 2. 先执行 `ac config use-cluster global`，再 `ac apply -f hcs-image-configmap.yaml`。每种架构一个 ConfigMap。
+3. 核对平台默认 Kubernetes 版本与镜像一致，并在 apply 后回读确认：
+
+   ```bash
+   ac -n kube-public get cm base-component-version -o yaml
+   ac get -f hcs-image-configmap.yaml -o yaml
+   ```
 
 规则：每个镜像一个、每种架构一个、每个 ACP 版本每种架构只登记一个，保留早期 ACP 版本的 ConfigMap；名称 `hcs-vm-template-<os>-<arch-in-name>-v<acp-version>`（名称中 `x86_64` 写作 `x86-64`）；label `cpaas.io/hcs-vm-template` 的值必须等于 HCS 中的镜像名；混合 x86_64 与 aarch64 节点池的集群，每个 ConfigMap 都必须设置 `architecture`。
 
@@ -345,14 +353,32 @@ ac get secret public-registry-credential -n cpaas-system \
 
 **仅在选择专用仓库时**：
 
-1. 平台不会往专用仓库复制镜像：创建前按[上传步骤](../deploy.md#upload)将目的地址改成专用仓库，上传目标版本的 ACP Core 和计划安装的所有扩展包。仓库内容不全时集群仍会 `Ready`，之后平台 Pod 才出现 `ImagePullBackOff`，且绑定无法更改。在业务集群节点所在网络检查：
+1. 平台不会往专用仓库复制镜像：创建前将目的地址改成专用仓库，上传目标版本的 ACP Core 和计划安装的所有扩展包。仓库内容不全时集群仍会 `Ready`，之后平台 Pod 才出现 `ImagePullBackOff`，且绑定无法更改。在业务集群节点所在网络检查：
 
    ```bash
    export DEDICATED_REGISTRY="<registry-host>:<port>"
    curl -sk "https://${DEDICATED_REGISTRY}/v2/" -o /dev/null -w '%{http_code}\n'
    ```
 
-   输出 `200` 或 `401` 时继续。
+   输出 `200` 或 `401` 时表示 HTTPS 端点有响应，仍需验证实际推送权限；证书报错先检查域名和 CA。
+
+   在已解压 Core Package 并放好 Aligned 包的机器上执行上传（`I` 为解压出的 installer 目录；密码隐藏输入，运行期间命令参数可能对有权限查看进程的用户可见）。依次执行 `all` 和 `necessary`，两次都必须成功：
+
+   ```bash
+   I=<extract-dir>
+   cd "$I"
+   (
+     set -e
+     set +x
+     read -rsp '仓库密码 > ' PASS
+     echo
+     bash res/upload.sh all "$DEDICATED_REGISTRY" "<registry-user>" "$PASS"
+     bash res/upload.sh necessary "$DEDICATED_REGISTRY" "<registry-user>" "$PASS"
+     echo '两次上传成功'
+   )
+   ```
+
+   核对专用仓库中已有本版产品镜像、版本控制器、安装制品及计划安装的扩展包，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
 2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：复制为 `registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板要求如下。type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
 3. 在步骤 4 中取消 `install-config.yaml` 的 `registrySecretRef` 注释块，`name` 填 REG-05，`namespace` 保持 `cpaas-system`。
 
@@ -360,11 +386,12 @@ ac get secret public-registry-credential -n cpaas-system \
 
 ### 步骤 4. 复制并修改 install-config.yaml
 
-1. 为该集群建安装目录（EXE-04），复制模板并设为私有：
+1. 为该集群建安装目录（EXE-04），复制模板并设为私有。首次创建用空目录；`cp -n` 不会覆盖已有文件，重试时保留原目录：
 
    ```bash
+   umask 077
    mkdir -p <install-dir>
-   cp workload/04-install-config.yaml <install-dir>/install-config.yaml
+   cp -n workload/04-install-config.yaml <install-dir>/install-config.yaml
    chmod 600 <install-dir>/install-config.yaml
    ```
 
@@ -460,6 +487,15 @@ ac adm alpha cluster wait-for install-complete --cluster <cluster-name>   # wait
 
 **检查**：备份中有 `install-config.yaml`、`manifests/`、`logs/ac.log`。
 
+**归档命令**（通用示例，备份到已挂载的受控加密存储，示例挂载点 /mnt/backup；`<install-dir>` 按实际路径）：
+
+```bash
+mountpoint -q /mnt/backup &&
+tar -C /root -czf "/mnt/backup/acp-workload-$(date +%Y%m%d-%H%M%S).tgz" workload-install
+```
+
+用 `tar -tzf 归档文件路径` 确认 install-config.yaml、manifests/ 和日志都在。归档含密钥和明文凭据，仅限授权管理员访问；本集群与其他集群共用 SSH 私钥时，私钥按 global 的归档要求单独托管。
+
 ## 4. install-config.yaml 改值说明
 
 每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [04-install-config.yaml](04-install-config.yaml) 的行注释中，填写时以注释为准。与 `global` 的文件不同：没有 `global` 段、`deployMode` 和 `provider.hcs.credential`。跨字段规则汇总：
@@ -542,6 +578,27 @@ ac -n cpaas-system get machinedeployment <cluster-name>-worker \
 - `ac adm alpha cluster create` 只负责创建。修改运行中的集群改对象，不要改 `install-config.yaml` 后重跑 `create`。`ac adm alpha cluster destroy` 只删除 `ac` 渲染的对象；自己创建的模板需自行删除。
 - 只改机器规格；不要修改 `KubeadmControlPlane` 或 `MachineDeployment` 的 `spec.version`，也不要换成其他 Kubernetes 版本的镜像（版本变化由升级完成）。
 - 3 副本以上的 `KubeadmControlPlane` 保持 `maxSurge: 0`。
+
+### 发布扩展到本业务集群（可选）
+
+Agnostic Extensions 和 Aligned Extensions 的 Operator 在集群创建完成后按需发布。将包放到 /root/packages/publish/，用 `violet show 包路径` 确认类型和版本。使用 Violet 4.2.13+，在控制台个人资料 → API Tokens 创建短期令牌。以下示例只向本业务集群发布；`PLATFORM` 为平台访问地址，`REG` / `USER_REG` 为本集群使用的仓库（继承 global 仓库时即 global 仓库地址和用户名），`W` 为本集群名。
+
+```bash
+W=<cluster-name>
+(
+  set -e
+  set +x
+  read -rsp '平台令牌 > ' TOKEN
+  echo
+  read -rsp '仓库密码 > ' PASS
+  echo
+  violet push /root/packages/publish --platform-address "https://$PLATFORM" \
+    --platform-token "$TOKEN" --clusters "$W" \
+    --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
+)
+```
+
+在本业务集群的 OperatorHub 和插件列表核对约定的名称和版本，再按交付范围安装所需组件。集群插件按亲和性分发。
 
 ### 控制面 ELB 与 VIP
 

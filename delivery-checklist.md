@@ -1,8 +1,6 @@
 # 交付检查单与部署流程（HCS）
 
-> **本次只建三节点 Global**，使用[单集群操作步骤](global/global-only.md)和[专用 YAML](global/02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
-
-> [现场部署手册](deploy.md) 提供可执行命令。按手册第 2 节直接修改两份安装 YAML，第 6 节填写凭据和镜像登记文件。
+> 部署执行文档：[global/README.md](global/README.md)（本次三节点单集群用第一部分，通用方案用第二部分）和 [workload/README.md](workload/README.md)。两份文档自包含可执行命令，本页不替代它们。
 
 第 1 部分是给客户看的环境要求，逐项确认；第 2 部分是部署流程，按阶段执行。
 [global/README.md](global/README.md) 与 [workload/README.md](workload/README.md) 是执行细节，本页是导读 + 环境满足性清单，每项注明出处小节和「谁负责」。
@@ -165,7 +163,7 @@
 
 按 [global/README.md](global/README.md) 步骤 1-9，每步做什么：
 
-1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。进入 installer 依次上传 all 和 necessary，确认均成功，详见 [现场部署手册](deploy.md)。
+1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。进入 installer 依次上传 all 和 necessary，确认均成功，详见 [global/README.md 仓库准备与上传](global/README.md#upload)。
 2. 建安装目录 `<install-dir>`。
 3. 把 [global/02-install-config.yaml](global/02-install-config.yaml) 复制为 `<install-dir>/install-config.yaml`，按参数表填值，`chmod 600`。
 4. （可选）`ac adm alpha global manifests --dir <install-dir> --provider hcs` 渲染检查，确认占位符无残留。
@@ -178,7 +176,7 @@
 
 ### 2.5 阶段 3：平台收尾（交付执行）
 
-1. **扩展包发布**：Agnostic 和 Aligned Extensions 的 Operator 通过 Violet 发布（global/README 步骤 9）。
+1. **扩展包发布**：Agnostic 和 Aligned Extensions 的 Operator 通过 Violet 发布（[global/README.md 发布扩展](global/README.md#publish)）。
 2. **镜像登记**：为 `global` 的镜像（HCS-07）在 `global` 上登记 image ConfigMap（用 [workload/02-hcs-image-configmap.yaml.example](workload/02-hcs-image-configmap.yaml.example)，推断：原文要求每个 HCS 集群都需要）。
 3. （可选）MachineHealthCheck（[global/03](global/03-machinehealthcheck-control-plane.yaml)、[04](global/04-machinehealthcheck-worker.yaml)）、新增节点组（[global/05](global/05-new-worker-group.yaml)）。
 

@@ -1,21 +1,24 @@
 # global 集群部署（HCS）
 
-> **本次只建三节点 Global**，使用[单集群操作步骤](global-only.md)和[专用 YAML](02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
+> **本文导航**：本次三节点 Global（单集群、非容灾 PoC）执行 [第一部分](#第一部分本次现场部署三节点-global单集群)；其他环境或通用双集群方案参考 [第二部分](#第二部分通用参考双集群与其他环境)。
 
 > **Technology Preview**：`ac adm alpha global create` 属于 `ac adm alpha` 命令，Release Notes 标注为 Technology Preview。项目立项和合同中需要说明。
 
 用 `ac adm alpha global create` 在 Huawei Cloud Stack（HCS）上安装 Alauda Container Platform（ACP）4.5.1 的 `global` 集群。`ac` 在 HCS 上创建 ECS 实例和控制面 ELB，安装平台，再把集群从临时 bootstrap 集群交接给 `global` 自身。完成后 `global` 的 Cluster API 对象在它自己的 `cpaas-system` 中，由它自己的 HCS Provider 管理。
 
-业务集群（workload）的创建见 [workload/README.md](../workload/README.md)，本页完成后才能开始。
+业务集群（workload）的创建见 [workload/README.md](../workload/README.md)，本文完成后才能开始。
 
 ## 文件
 
-编号即执行顺序。每个模板复制一份改完再用；模板本身不含真实值。
+编号即执行顺序。通用模板复制一份改完再用，模板本身不含真实值；`02-global-only.yaml` 是本次三节点专用模板，`poc-install/` 两个文件是本次 PoC 已填测试值的专用输入（含测试凭据），直接使用、不要修改。
 
 | 文件 | 用途 | 时机 | 要填的值（行名） |
 |---|---|---|---|
 | [01-mirror-registry-auth.txt.example](01-mirror-registry-auth.txt.example) | mirror-registry 仓库凭据文件：只有两行，第 1 行用户名、第 2 行密码 | 前置条件 1.2，仅无外部镜像仓库（离线）时 | REG-02 / REG-03 |
 | [02-install-config.yaml](02-install-config.yaml) | 完整模板，复制到 bootstrap 节点的 `<install-dir>` 后填写 | 步骤 4 | 文件头「使用前必改」清单 → 参数表行名 |
+| [02-global-only.yaml](02-global-only.yaml) | 本次三节点 Global 专用模板（无独立 worker），已预填现场参数，凭据为占位符 | 第一部分，其他环境做同构部署时 | 仓库/平台密码、AK/SK、SSH 公钥 |
+| [poc-install/install-config.yaml](poc-install/install-config.yaml) | 本次 PoC 已填测试值的安装配置（含测试 AK/SK、仓库账号、平台密码、公钥） | 第一部分第 3 节，复制到安装目录使用 | 无（全部已填妥） |
+| [poc-install/mirror-registry-auth.txt](poc-install/mirror-registry-auth.txt) | 本次 PoC mirror-registry 测试凭据 | 第一部分第 5 节 | 无 |
 | [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，安装完成后需要自动修复不健康控制面节点时用 | 部署后运维 | GCP-17；`<cluster-name>` = `global` |
 | [04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) | worker MachineHealthCheck，安装完成后用 | 部署后运维 | GW-17；`<cluster-name>` = `global` |
 | [05-new-worker-group.yaml](05-new-worker-group.yaml) | 新增 worker 节点组的四个对象，安装后需要独立地址、flavor 或可用区的 worker 时用 | 部署后运维 | GW-18 ~ GW-27 |
@@ -30,7 +33,288 @@
 | `global-encryption-provider-config` | `ac` 渲染 | 自动生成 | 加密配置，`HCSCluster` 引用；不要删除 |
 | `global-registry-auth` | 安装流程创建 | [02-install-config.yaml](02-install-config.yaml) 的 `global.registry`（REG-02 / REG-03） | 使用认证仓库时在验证阶段确认存在，不要打印内容 |
 
-## 部署总览
+## 第一部分：本次现场部署（三节点 Global，单集群）
+
+### 1. 部署范围与执行方式
+
+本次为单集群、非容灾部署：三个控制面节点同时承载平台组件，**不创建独立 worker 和业务集群**。156.3.1.50 已由虚拟机占用，保留该虚拟机，新 ELB VIP 规划为 156.3.1.63。
+
+使用 ACP 4.5.1 的 `ac`，安装命令属于 Technology Preview。按编号在同一个 root Bash 会话中分段执行，每段检查通过再继续。第一部分的环境变量、目录与第二部分的通用示例相互独立，不要混用。
+
+### 2. 核对现场地址、资源与网络
+
+| 角色 | 地址 |
+|---|---|
+| 现有 bootstrap（kind） | 私网 156.3.1.26，EIP 172.27.244.137 |
+| global-cp-0 | 156.3.1.60 |
+| global-cp-1 | 156.3.1.61 |
+| global-cp-2 | 156.3.1.62 |
+| ELB VIP 和平台主入口 | 156.3.1.63 |
+| 计划使用的 EIP，平台额外入口 | 172.27.245.168 |
+| ELB L4 | 156.3.1.64、156.3.1.65 |
+| ELB L7 | 156.3.1.66、156.3.1.67 |
+
+原计划的 156.3.1.25 和 156.3.1.56 已分配给 global-master01 和 global-master03。156.3.1.128 尚未核实。新建模式下为 controlPlane.hosts 填写三个空闲 IP，保留现有 ECS。
+
+**子网已确认**。`subnet-ee80` 为 `156.3.1.0/24`，网关 `156.3.1.1`，DNS 为 `172.27.194.10` 和 `172.27.194.11`。DHCP 已启用，自动分配池为 `156.3.1.2–156.3.1.254`，已用 13 / 可用 240（2026-12-23 截图）。IP 地址管理已核对（2026-12-23），规划地址 156.3.1.60 至 156.3.1.67 按原规划使用，未在 HCS 预留。已占用地址：.1 网关、.22（workloadcluster-master02）、.25（global-master01）、.26（kind）、.35（ecs-e698）、.41（elb-Alauda）、.50（global-ha）、.56（global-master03）、.95（workload-ha）、.120（workloadcluster-master01）等，共 14 条记录。
+
+**ELB 地址分工**。控制面只需一个新 ELB，由 HCS Provider 创建。VIP 是访问入口，另外两组地址供混合负载均衡内部使用，四层和七层各两个。现有 `elb-Alauda` 未开启混合负载均衡，已使用 `156.3.1.41`，不要把该地址填入新配置。保留现有实例时确认仍有新建一个 ELB 的配额。**不要预建 ELB 或绑定 VIP**。
+
+平台主地址为 156.3.1.63。172.27.245.168 已写入 global.platform.extraAddresses，仅声明额外入口。安装后按第 8 节绑定。
+
+本次 PoC 在现有 Ubuntu 22.04 主机 `kind` 上执行安装，兼作 mirror-registry（`156.3.1.26:443`，用户 `alauda`）。确认 443 空闲、磁盘至少 500 GB，安装后长期保留该机。它不加入 Global 集群。下表新节点参数参照该机预填，规格和可用区已按截图确认（见下）。
+
+| 参数 | 预填值 |
+|---|---|
+| VPC / 主子网 / 安全组 | `vpc-uob-ai-coding` / `subnet-ee80`（DHCP 型）/ `default` |
+| 可用区 / 规格 | `X86_AZ` / `s2.16u32g.cce.x86`，每节点 16 核、32 GB |
+
+**API 参数已于 2026-12-23 全部确认**，无需再向管理员核对：
+
+| 参数 | 值 | 确认方式 |
+|---|---|---|
+| projectID | `954be3ca2ea042d9af26f4d46c4e56a7` | 我的设置 → 资源空间，`sa-fb-1_UOB-AI-Coding` 行 ID（勿用企业项目同步状态 ID） |
+| region | `sa-fb-1` | kind 上 `nc -vz` 验证 `ecs/evs/vpc.sa-fb-1.fincloud.com` 443 均通 |
+| externalGlobalDomain | `fincloud.com` | kind 上 `nc -vz iam-apigateway-proxy.fincloud.com 443` 通（172.27.194.2） |
+
+可用区、规格、镜像、VPC 也已按截图确认（2026-12-23）：现有 global-master01 实例即 `s2.16u32g.cce.x86` / `X86_AZ` / `vpc-uob-ai-coding`；ECS 创建页可选 `X86_AZ`，私有镜像 `alaudaos-4.5.1-x86`（SUSE，系统盘 100 GB，与 `rootDisk.sizeGiB: 100` 一致，静态注入镜像）。控制台为 `https://console.fincloud.com`。
+
+安装期间保持 kind 私网地址固定。按 [Global 前置条件](#1-前置条件) 核对安装包、权限、主机自检和安全组。此配置需要 3 台 ECS（合计 48 核、96 GB）、1 个 ELB、默认 1 个控制面 server group、15 块 SSD 共 1260 GiB（含系统盘，不含 bootstrap），配额已确认满足（2026-12-23）。IMS 镜像已按截图确认：`alaudaos-4.5.1-x86`（SUSE，系统盘 100 GB），规格支持 x86-64-v2。确认预填 Pod、Service、Join 网段与现场路由无冲突。
+
+**集群网段（已预填，不用逐项改）**：Pod CIDR `100.100.10.0/24`、Service CIDR `100.100.20.0/24`、Kube-OVN Join CIDR `100.64.0.0/16`。与客户核对 VPC、专线、VPN、其他集群和已有路由，特别是 100.64.0.0/10 的使用情况。每个 /24 总共只有 256 个地址，可分配数更少；分别统计平台组件、滚动升级峰值所需的 Pod IP 和 ClusterIP，再留扩容余量。容量不足或有重叠时在安装前修改安装 YAML 的 `cluster.network`，扩大掩码范围时重新核对网络边界。
+
+### 3. 准备安装包、安装副本与 SSH 密钥
+
+从 Customer Portal 的 Marketplace → Batch Download → Install 选择 4.5.1 和目标架构，取 Core、Common Aligned 和 Common Agnostic 三组包；OS 下载页取同版 qcow2（已上传 HCS，见第 2 节）。把项目放在 kind 的 /root/ACP_HCS，将 Core 的 tar 归档命名为 /root/packages/core.tar，Aligned 的 tgz 放在 /root/packages/aligned/，Agnostic 放在 /root/packages/agnostic/，另建 /root/packages/publish/ 供第 10 节使用。确认校验值与下载记录一致。
+
+登录 kind（内网 156.3.1.26 或 EIP 172.27.244.137），以 root 操作。首次安装用空目录；`cp -n` 不会覆盖已有文件，重试时保留原安装目录，不要静默复用旧副本。
+
+```bash
+umask 077
+D=/root/global-install
+mkdir -p "$D" /root/.ssh
+# 使用仓库中的 PoC 测试配置（Git 克隆已包含，含测试凭据）
+cp -n /root/ACP_HCS/global/poc-install/install-config.yaml "$D/install-config.yaml"
+chmod 600 "$D/install-config.yaml"
+# 已有密钥时跳过生成，查看实际使用的 .pub 文件
+test -f /root/.ssh/acp || ssh-keygen -t ed25519 -f /root/.ssh/acp
+cat /root/.ssh/acp.pub
+```
+
+[PoC 配置](poc-install/install-config.yaml) 已填测试 AK/SK、仓库账号、平台密码和公钥，`projectID`、`region`、`externalGlobalDomain` 也已填妥并实测确认（2026-12-23，见第 2 节参数表），可直接使用，无需再编辑。其他环境请从 [空白凭据模板](02-global-only.yaml) 复制，在安装目录内替换以下字段中带尖括号的内容，保留单引号。值内的单引号写成两个单引号。
+
+| 字段 | 填写内容 |
+|---|---|
+| global.registry | 仓库地址 host:port、用户名、密码，地址不带协议或路径 |
+| global.platform.password | admin@cpaas.io 的密码，8–32 位，含字母、数字和 `!#$%&()*+=?@^_~-` 中的符号。默认使用平台自签证书 |
+| cluster.sshKeys | SSH 公钥文件 .pub 的完整一行 |
+| provider.hcs.credential | My Settings → Access Keys 取 AK/SK，Resource Spaces 取项目 ID。region API 名、外部根域名（不含协议）本次已确认为 `sa-fb-1` / `fincloud.com`，其他环境向管理员获取 |
+
+### 4. 解压并设置现场命令环境
+
+```bash
+tar -xf /root/packages/core.tar -C /root
+cp /root/packages/aligned/*.tgz /root/installer/plugins/
+ls /root/installer/plugins/
+find /root/installer -name product.yaml -exec grep -H -F 1.36.4-acp.4 {} \;
+```
+
+若版本字段未直接列出，以 Core 发布清单核对。确认解压路径为 /root/installer，版本匹配且 plugins 内有全部 Aligned 包。**不要复制 Agnostic**（第 10 节通过 Violet 发布）。若重新登录终端，重新执行以下环境设置。
+
+```bash
+D=/root/global-install
+I=/root/installer
+PLATFORM=156.3.1.63          # global.platform.address
+REG=156.3.1.26:443           # global.registry.address
+USER_REG=alauda              # global.registry.username
+REGION=sa-fb-1               # provider.hcs.credential.region
+DOMAIN=fincloud.com          # provider.hcs.credential.externalGlobalDomain
+case "$(uname -m)" in
+  x86_64) ARCH=amd64 ;;
+  aarch64) ARCH=arm64 ;;
+esac
+AC="$I/res/$ARCH/ac"
+ls -l "$AC"
+getent hosts "$PLATFORM"
+nc -vz "iam-apigateway-proxy.$DOMAIN" 443
+for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
+```
+
+确认 ac 可执行，平台地址可解析，四个 API 均可达（2026-12-23 已实测通过）。VIP 由后续创建，此时不要求 6443 已监听。
+
+<a id="poc-upload"></a>
+### 5. 安装 mirror-registry 并上传 payload
+
+本次 kind 兼作 mirror-registry，使用[仓库测试凭据](poc-install/mirror-registry-auth.txt)，跳过凭据模板复制和编辑。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。保留该主机和数据盘，安装后长期保留。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址；若节点无法信任该链，改用已受信的仓库后再安装。
+
+```bash
+cd /root/mirror
+install -m 600 /root/ACP_HCS/global/poc-install/mirror-registry-auth.txt /root/mirror/mirror-registry-auth.txt
+./mirror-registry install --auth-file mirror-registry-auth.txt --data-dir /cpaas/registry --listen 443
+```
+
+**上传** 在受控终端运行，关闭命令跟踪。密码由工具作为参数接收，运行期间可能对有权限查看进程的用户可见。
+
+```bash
+cd "$I"
+curl -sS -o /dev/null -w '%{http_code}\n' "https://$REG/v2/"
+```
+
+200 或 401 表示 HTTPS 端点有响应，仍需验证实际推送权限。证书报错先检查域名和 CA。以下两次上传都必须成功。
+
+```bash
+(
+  set -e
+  set +x
+  read -rsp '仓库密码 > ' PASS
+  echo
+  bash res/upload.sh all "$REG" "$USER_REG" "$PASS"
+  bash res/upload.sh necessary "$REG" "$USER_REG" "$PASS"
+  echo '两次上传成功'
+)
+```
+
+核对仓库中已有本版产品镜像、版本控制器、安装制品及插件，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
+
+### 6. 渲染 manifests 并创建 Global
+
+回到安装目录执行以下命令，重新设置 D，避免使用双集群目录。
+
+```bash
+D=/root/global-install
+AC=/root/installer/res/amd64/ac
+"$AC" adm alpha global manifests --dir "$D" --provider hcs
+ls "$D/manifests"
+```
+
+核对渲染成功、控制面副本数为 3、机器池的三个主机名和 IP 与第 2 节上表一致。配置未变时复用 manifests（回车确认）。若首次创建前修改了安装配置，提示复用时选 n 重新渲染。渲染失败先修复 install-config.yaml，**禁止直接编辑 manifests**。
+
+```bash
+"$AC" adm alpha global create --dir "$D" --provider hcs
+```
+
+### 7. 监控 8 个阶段
+
+等待安装的 8 个阶段完成。可在 kind 另开终端运行 `"$AC" adm alpha global status` 查看进度（bootstrap 集群存在时可用）。
+
+| # | 阶段 | 发生的事 | 完成条件 |
+|---:|---|---|---|
+| 1 | `MiniAlaudaReady` | 检查仓库，启动 bootstrap 集群 | bootstrap 集群和平台安装器运行 |
+| 2 | `ProvidersReady` | 在 bootstrap 集群安装 Cluster Bootstrap Provider 和 HCS provider | 两个 provider Ready |
+| 3 | `ClusterAccepted` | 应用渲染的对象 | 对象存在且无失败 |
+| 4 | `MachinesProvisioned` | provider 创建 ECS | 3 台机器全部 Running；凭据、名称、配额、地址冲突在此暴露 |
+| 5 | `ControlPlaneReady` | 初始化控制面 | Cluster Endpoint 接受连接；bootstrap 需能访问 VIP `TCP/6443`；此阶段 `readyReplicas: 0` 属正常 |
+| 6 | `PlatformInstalled` | 在 `global` 上安装平台 | 安装器报告成功 |
+| 7 | `HandoffVerified` | 交接后检查 `global` | 节点全部 Ready、平台负载运行 |
+| 8 | `Finalized` | 在 `global` 安装两个 provider，写 output/kubeconfig，删除 bootstrap 集群 | provider Ready、kubeconfig 可用 |
+
+失败时查看安装目录 `$D/logs/ac.log` 和 `cpaas-installer.log`，按 [排障表](#8-排障) 处理。第 4 阶段先核对凭据和资源名称，第 5 阶段检查 kind 到 VIP 的 TCP 6443。**不要删除资源重试**；中断后重跑同一 `create` 命令即可，已完成的工作会跳过。
+
+### 8. 验收、绑定 EIP 并登记 Global 镜像
+
+`create` 返回即安装完成，部分平台组件还需几分钟就绪。先完成以下检查：
+
+1. 从 kind 所在内网打开 `https://156.3.1.63`，确认平台登录正常。在 HCS → 弹性负载均衡 → 负载均衡器中按服务地址 156.3.1.63 找到 ACP 新建的实例，核对 443 监听和后端健康状态。不要操作 156.3.1.41 的 elb-Alauda。
+2. 在弹性 IP 列表查看 172.27.245.168 当前归属。若已绑定目标 ELB，直接验证。若绑定 global-ha 或其他资源，确认可以中断原入口并安排切换后才解绑，保留 EIP，不要释放。若还需保留原入口，先停止切换。
+3. 在新 ELB 的“基本信息 → 弹性IP → 绑定弹性IP”选择空闲的 172.27.245.168，确认服务地址为 156.3.1.63 后提交。若列表中不可选，核实项目、区域、权限和绑定状态。
+4. 从能路由到该 EIP 的客户端登录 `https://172.27.245.168`，确认与内网入口为同一平台。若改用自有证书，IP SAN 需包含两个地址。
+
+```bash
+"$AC" login "https://${PLATFORM:?请先设置新 VIP}" --name hcs-global
+"$AC" config use-cluster global
+"$AC" get moduleconfigs | grep cluster-api-provider
+"$AC" get nodes -o wide
+"$AC" -n cpaas-system get machines.cluster.x-k8s.io
+"$AC" get clustermodule global -o jsonpath='{.status.base.deployStatus}{" "}{.status.base.runningStatus}{"\n"}'
+"$AC" -n cpaas-system get registry cpaas-registry -o yaml
+"$AC" -n cpaas-system get pods
+```
+
+确认 3 台机器 Running、3 个节点 Ready、地址与第 2 节上表一致、两个 provider（Cluster Bootstrap Provider、HCS Infrastructure Provider）已出现在 global 上、基础模块 Completed Healthy、仓库 Ready 且端点为 `156.3.1.26:443`，管理员可登录控制台。
+
+**登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](../workload/02-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
+
+```bash
+umask 077
+D=/root/global-install
+cp -n /root/ACP_HCS/workload/02-hcs-image-configmap.yaml.example "$D/image.yaml"
+vi "$D/image.yaml"
+```
+
+| 占位符 | ACP 4.5.1 填法 |
+|---|---|
+| `<os>` | `m55`、`ko` 或 `ku` |
+| `<arch-in-name>` / `<architecture>` | x86 分别填 `x86-64` / `x86_64`，ARM 两处均填 `aarch64` |
+| `<acp-version>` | 两处都只填 `4.5.1`，模板已有前缀 v |
+| `<image-name>` | 与安装 YAML 的 `provider.hcs.imageName` 完全一致，本次为 `alaudaos-4.5.1-x86` |
+| `<kubernetes-version>` / `<etcd-tag>` | 分别填 `v1.36.4-acp.4` / `v3.6.13-acp.6` |
+
+```bash
+"$AC" config use-cluster global
+"$AC" -n cpaas-system get cm -l cpaas.io/hcs-vm-template -L cpaas.io/hcs-vm-template
+"$AC" -n kube-public get cm base-component-version -o yaml
+```
+
+确认默认 Kubernetes 版本与镜像一致。同版本同架构已有正确记录时跳过下面的 apply，有冲突时先核实镜像名；以后创建业务集群若共用同一镜像，只登记一次。
+
+```bash
+"$AC" apply -f "$D/image.yaml"
+"$AC" get -f "$D/image.yaml" -o yaml
+```
+
+确认版本标签为 v4.5.1，架构、镜像名与规划一致。
+
+### 9. Provider 与扩展插件安装时机
+
+本次部署**没有手动安装 Provider 的步骤**，各组件的安装时机如下（依据为官方 4.5 文档，链接见下）：
+
+| 组件 | 何时安装 | 要手动做吗 |
+|---|---|---|
+| Cluster Bootstrap Provider + HCS Infrastructure Provider | `create` 阶段 2（ProvidersReady）自动装入 bootstrap 集群；阶段 8（Finalized）自动装入 `global` | **不用**。官方明确：在 HCS 上用 `ac` 安装的 `global` 已自带这两个 provider |
+| Kube-OVN、认证等平台基础组件 | `create` 阶段 6（PlatformInstalled）由平台安装器自动安装 | 不用 |
+| 其他扩展 Operator（Aligned 中的 Operator 包 + 全部 Agnostic 包） | 平台安装完成后，按需用 Violet 发布（`violet push`），再在控制台 **管理员 → Marketplace → Cluster Plugins** 安装 | **要，但属于安装后收尾**，不是安装前置。按 [第 10 节](#poc-publish) 执行；本次只建 Global，按交付范围选装 |
+| 业务集群所需 provider | 以后在本 `global` 上创建 HCS 业务集群时，两个 provider 已在，直接创建即可 | 不用。只有 global 不在 HCS 上、又要建 HCS 业务集群时，才需手动 `violet push` + Cluster Plugin 补装这两个 provider |
+
+来源：
+- https://docs.alauda.io/container_platform/4.5/install/alauda_os/（bootstrap 集群自动安装 provider；安装后 global 自运行两个 provider）
+- https://docs.alauda.io/container_platform/4.5/install/next_steps.html（创建业务集群前 provider 要求）
+- https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/prerequisites.html#providers（HCS 上的 global 已自带两个 provider）
+
+<a id="poc-publish"></a>
+### 10. 使用 Violet 发布本次扩展
+
+将 Agnostic 包和 Aligned 中的 Operator 包放到 /root/packages/publish/，用 `violet show 包路径` 确认类型和版本。使用 Violet 4.2.13+，在控制台个人资料 → API Tokens 创建短期令牌。以下示例只向 `global` 发布（本次无业务集群）。
+
+```bash
+(
+  set -e
+  set +x
+  read -rsp '平台令牌 > ' TOKEN
+  echo
+  read -rsp '仓库密码 > ' PASS
+  echo
+  violet push /root/packages/publish --platform-address "https://$PLATFORM" \
+    --platform-token "$TOKEN" --clusters "global" \
+    --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
+)
+```
+
+在 OperatorHub 和插件列表核对约定的名称和版本。按交付范围另行安装所需组件。
+
+### 11. 备份与归档
+
+将整个 /root/global-install 备份到已挂载的受控加密存储（示例挂载点 /mnt/backup），保留 manifests、output/kubeconfig 和日志——它们是 `install-config.yaml`、kubeconfig 和日志的唯一副本，kubeconfig 不会自动续期。
+
+```bash
+mountpoint -q /mnt/backup &&
+tar -C /root -czf "/mnt/backup/acp-global-$(date +%Y%m%d-%H%M%S).tgz" global-install
+```
+
+用 `tar -tzf 归档文件路径` 确认 install-config.yaml、manifests/、output/kubeconfig 和 logs/ 都在。归档含密钥和明文凭据，仅限授权管理员访问。将 SSH 私钥单独托管。备份验证前保留 kind；kind 兼作镜像仓库，须长期保留。
+
+## 第二部分：通用参考（双集群与其他环境）
+
+### 部署总览
 
 ```text
               HCS（同一 region）global 集群 VPC
@@ -50,11 +334,11 @@
 
 节点数为模板默认值，按第 2 节参数表调整。出问题查第 8 节排障。
 
-## 1. 前置条件
+### 1. 前置条件
 
 `ac` 不会创建本页列出的任何 HCS 对象（VPC、子网、安全组及规则、镜像、flavor）。删除集群时这些对象也保留。每项的取值填入第 2 节「环境参数表」（括号中为行名）。
 
-### 1.1 规划决策
+#### 1.1 规划决策
 
 - [ ] 部署架构为 Multi-Cluster：一个 `global` 管理业务集群，`global` 不跑业务负载。
 - [ ] 平台访问地址：解析到 `global` 控制面 VIP 的域名，或 VIP 本身（CL-01）。
@@ -64,19 +348,64 @@
 - [ ] 节点角色：是否需要平台节点隔离（`deployMode: base`，GCP-02 / GW-03）。
 - [ ] 控制面 3 个节点。只有一个控制面节点的集群仅用于测试，不能升级（GCP-01）。
 
-### 1.2 安装包与镜像仓库
+**双集群网段（通用示例）**。两套集群的预设网段如下，已错开：
+
+| 集群 | Pod CIDR | Service CIDR | Kube-OVN Join CIDR |
+|---|---|---|---|
+| Global | 100.100.10.0/24 | 100.100.20.0/24 | 100.64.0.0/16 |
+| 业务 | 100.100.30.0/24 | 100.100.40.0/24 | 100.65.0.0/16 |
+
+与客户核对 VPC、专线、VPN、其他集群和已有路由，特别是 100.64.0.0/10 的使用情况。每个 /24 总共只有 256 个地址，可分配数更少。分别统计平台组件、业务、滚动升级峰值所需的 Pod IP 和 ClusterIP，再留扩容余量。容量不足或有重叠时在安装前修改对应安装 YAML 的 `cluster.network`，扩大掩码范围时重新核对网络边界。
+
+#### 1.2 安装包与镜像仓库
 
 - [ ] 从 Customer Portal 下载安装包（**Marketplace** > **Batch Download** > **Install**：选 ACP 版本、匹配的架构、两个扩展场景），或用 Violet CLI v4.2.13+（`violet ac login` 后下载，需能访问 Customer Portal）。下载同一版本、同一 CPU 架构的 Core Package、ACP Common Aligned Extensions、ACP Common Agnostic Extensions。
 - [ ] **Agnostic Extensions 不要复制进 `plugins/`**（原文明确）：安装后与 Aligned Extensions 的 Operator 一起通过 Violet 发布（见步骤 9「安装后注意」）。
 - [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。
 
-  安装包解压并放好 Aligned 包后执行[仓库准备与上传](../deploy.md#upload)。先运行 `all`，再运行 `necessary`，两个命令都要传仓库地址、用户名和密码。匿名推送时用户名和密码均传空字符串。两次都成功后检查仓库清单。
+  安装包解压并放好 Aligned 包后执行下方[仓库准备与上传](#upload)。先运行 `all`，再运行 `necessary`，两个命令都要传仓库地址、用户名和密码。匿名推送时用户名和密码均传空字符串。两次都成功后检查仓库清单。
 
 - [ ] 无外部仓库时，可在非生产环境按同节安装单实例 mirror-registry，使用 [两行凭据模板](01-mirror-registry-auth.txt.example)。示例监听 443，仓库地址填 `<bootstrap-ip>:443`，该机器须持续运行。
 
 - [ ] 从 Customer Portal 的 OS 下载页下载本版本发布的 Alauda OS 镜像，按节点架构选择，格式选 `qcow2`。
 
-### 1.3 bootstrap 节点
+<a id="upload"></a>
+**仓库准备与 payload 上传**（通用命令）。**已有仓库直接跳到上传。** 无仓库的测试环境可用单实例 mirror-registry。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。凭据文件只写两行，依次是用户名和密码。Global 安装 YAML 中的仓库地址与实际监听地址一致。
+
+```bash
+cd /root/mirror
+cp -n /root/ACP_HCS/global/01-mirror-registry-auth.txt.example mirror-registry-auth.txt
+chmod 600 mirror-registry-auth.txt
+vi mirror-registry-auth.txt
+./mirror-registry install --auth-file mirror-registry-auth.txt --data-dir /cpaas/registry --listen 443
+```
+
+保留该主机和数据盘。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址。若节点无法信任该链，改用已受信的仓库后再安装。
+
+**上传** 在受控终端运行，关闭命令跟踪。密码由工具作为参数接收，运行期间可能对有权限查看进程的用户可见。以下变量按第 3 节步骤 2 的环境设置（`I` 为解压目录、`REG` 为仓库地址、`USER_REG` 为仓库用户名）。
+
+```bash
+cd "$I"
+curl -sS -o /dev/null -w '%{http_code}\n' "https://$REG/v2/"
+```
+
+200 或 401 表示 HTTPS 端点有响应，仍需验证实际推送权限。证书报错先检查域名和 CA。以下两次上传都必须成功。
+
+```bash
+(
+  set -e
+  set +x
+  read -rsp '仓库密码 > ' PASS
+  echo
+  bash res/upload.sh all "$REG" "$USER_REG" "$PASS"
+  bash res/upload.sh necessary "$REG" "$USER_REG" "$PASS"
+  echo '两次上传成功'
+)
+```
+
+核对仓库中已有本版产品镜像、版本控制器、安装制品及插件，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
+
+#### 1.3 bootstrap 节点
 
 临时机器，运行 `ac` 和安装期间的 bootstrap 集群，不加入 `global` 集群。安装完成后可回收（兼作 mirror-registry 时除外），回收前先备份安装目录（步骤 9）。
 
@@ -112,7 +441,7 @@ nc -vz iam-apigateway-proxy.<externalGlobalDomain> 443   # schema 为 http 时�
 
 输出 `succeeded` 或 `open`。
 
-### 1.4 节点规格与 Alauda OS 镜像
+#### 1.4 节点规格与 Alauda OS 镜像
 
 | 项目 | 要求 |
 |---|---|
@@ -126,7 +455,7 @@ nc -vz iam-apigateway-proxy.<externalGlobalDomain> 443   # schema 为 http 时�
 
 Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README「版本对照」。
 
-### 1.5 HCS 侧条件
+#### 1.5 HCS 侧条件
 
 - [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。账号授权逐项核对[项目权限清单](../delivery-checklist.md)第 1 节。
 - [ ] **镜像已上传**：把 Alauda OS `qcow2` 上传到 HCS，记下上传时起的确切名称（HCS-07）。镜像架构与 flavor 一致；`global` 的镜像携带 Core Package 的 Kubernetes 版本。
@@ -139,7 +468,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 - [ ] **节点地址与主机名**：每个节点 1 个空闲静态 IPv4、每块附加网卡 1 个、1 个主机名。HCS 节点只用静态地址。主机名为 DNS-1123 subdomain（小写字母、数字、`-`、`.`；以字母或数字开头和结尾；最多 253 字符），集群内唯一；需要 `hostname -f` 返回 FQDN 时用带点形式（GCP-13 ~ GCP-15、GW-13 ~ GW-15）。
 - [ ] **配额**：实例、EVS 磁盘、ELB、server group 的配额已确认（估算见 1.7）。
 
-### 1.6 网络连通性
+#### 1.6 网络连通性
 
 所有端口为 TCP，除非另有说明。
 
@@ -177,7 +506,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 上表与前面的 ELB、DNS、NTP、仓库规则一起使用。附加网络和第三方扩展按实际监听端口另行核对。
 
-### 1.7 配额估算（推算）
+#### 1.7 配额估算（推算）
 
 原文只要求确认实例、EVS 磁盘、ELB、server group 的配额，未给出数值。下表按模板默认值推算（3 控制面 + 3 worker，无 raw 盘、无附加网卡），实际以填好的 `install-config.yaml` 为准：
 
@@ -192,7 +521,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 节点逐台替换（`maxSurge: 0`），替换不需要额外 IP。
 
-## 2. 环境参数表（部署前填写）
+### 2. 环境参数表（部署前填写）
 
 交付时先填这张表，再用表里的值替换 YAML 占位符。表中「对应位置」`G:` 指 [02-install-config.yaml](02-install-config.yaml)，其他文件写出文件名。
 
@@ -200,7 +529,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 - 本表含密码和 AK/SK。填好的表不要提交到仓库，按项目要求另行保存；仓库中只保留空表。
 - 获取方式、约束见第 1 节；字段含义见 YAML 行注释和第 4 节改值说明。
 
-### 执行环境
+#### 执行环境
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -208,7 +537,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | EXE-02 | `<arch>` | bootstrap 节点架构（必改） | `amd64` 或 `arm64` | 同上 | |
 | EXE-03 | `<install-dir>` | bootstrap 节点上的 global 安装目录（必改） | 原文示例 `/root/global-install` | 命令 `--dir <install-dir>`、`--kubeconfig <install-dir>/output/kubeconfig` | |
 
-### HCS 平台
+#### HCS 平台
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -226,7 +555,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 业务集群专用行（HCS-08 / HCS-10 / HCS-12 / HCS-14 / HCS-16）见 [workload/README.md](../workload/README.md#hcs-平台)。
 
-### 网络
+#### 网络
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -243,7 +572,17 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | NET-11 | Service CIDR | 同上（按需） | `100.100.20.0/24`（项目预设） | G: `cluster.network.serviceCIDR` | |
 | NET-12 | join CIDR | 同上（按需） | `100.64.0.0/16`（项目预设） | G: `cluster.network.kubeOVN.joinCIDR` | |
 
-### 平台与集群
+下表为通用地址分配示例（非本次现场值）。现场按实际子网逐个填写，列表中不要直接写范围。节点和 ELB 地址均来自 HCS 子网，不能从 Pod、Service 或 Join 网段取值。
+
+| 用途 | Global 示例 | 业务示例 |
+|---|---|---|
+| VIP | 192.168.10.10 | 192.168.20.10 |
+| L4 | `[192.168.10.11, 192.168.10.12]` | `[192.168.20.11, 192.168.20.12]` |
+| L7 | `[192.168.10.13, 192.168.10.14]` | `[192.168.20.13, 192.168.20.14]` |
+| 控制面 | global-cp-0 至 2，192.168.10.21 至 23 | prod01-cp-0 至 2，192.168.20.21 至 23 |
+| worker | global-worker-0 至 2，192.168.10.31 至 33 | prod01-worker-0 至 2，192.168.20.31 至 33 |
+
+#### 平台与集群
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -259,7 +598,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | CL-10 | global NTP | 为空时用镜像的时间配置（按需） | `[]`（默认） | G: `cluster.ntpServers` | |
 | CL-16 | global 集群名 | 固定为 `global`，不需填写 | `global` | [05-new-worker-group.yaml](05-new-worker-group.yaml)、[03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml)、[04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) 的 `<cluster-name>` | `global` |
 
-### 镜像仓库
+#### 镜像仓库
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -267,7 +606,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | REG-02 | 仓库用户名 | 匿名访问时与 REG-03 一起删除（必改或删除） | `<user>` | G: `global.registry.username` | |
 | REG-03 | 仓库密码 | 同上 | `<password>` | G: `global.registry.password` | |
 
-### global 控制面
+#### global 控制面
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -289,7 +628,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | GCP-16 | 附加网卡 IP | 每节点每块附加网卡一个，按顺序（按需） | `[<cp-0-nic2-ip>]` | G: `controlPlane.hosts[].additionalIps` | |
 | GCP-17 | 控制面 MHC 名称 | （按需，安装后） | `<control-plane-machinehealthcheck-name>` | [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml): `metadata.name` | |
 
-### global worker
+#### global worker
 
 | 行名 | 参数 | 说明 | 示例或格式 | 对应位置 | 填写值 |
 |---|---|---|---|---|---|
@@ -321,17 +660,17 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | GW-26 | 新节点组 SSH 公钥 | 以已有 bootstrap 模板为准（按需） | `<ssh-public-key>` | 同上 `KubeadmConfigTemplate` `users[].sshAuthorizedKeys` | |
 | GW-27 | Kubernetes 版本 | 从已有 `MachineDeployment` 读出（按需） | `<kubernetes-version>` | 同上 `MachineDeployment.spec.template.spec.version` | |
 
-## 3. 部署步骤
+### 3. 部署步骤
 
 命令中的 `<extract-dir>`、`<arch>`、`<install-dir>` 见第 2 节「执行环境」。安装目录不要放在本仓库的工作区内，以免把密码和 kubeconfig 提交到 Git。
 
-### 步骤 1. 准备 bootstrap 节点
+#### 步骤 1. 准备 bootstrap 节点
 
 按 1.3 节准备主机，放在 `global` 集群所在的 VPC（NET-01）内，以 `root` 登录，执行 1.3 节的自检命令。
 
 **预期结果**：自检命令输出与注释一致；IAM 端点检查输出 `succeeded` 或 `open`。不满足条件时 `setup.sh` 会在改动主机前停止，修复后重跑即可。
 
-### 步骤 2. 解压安装包
+#### 步骤 2. 解压安装包
 
 1. 把 Core Package 上传到 bootstrap 节点并解压。解压出的 `installer/` 目录记为 `<extract-dir>`（EXE-01）。tar 包可执行 `tar -xf /root/packages/core.tar -C /root`（文件名按实物调整）。
 2. 把 ACP Common Aligned Extensions 的所有包复制到 `<extract-dir>/plugins/`。**不要复制 Agnostic Extensions**（安装后通过 Violet 发布，见步骤 9）。
@@ -348,7 +687,42 @@ ls <extract-dir>/plugins/
 
 **预期结果**：`ac` 存在；`plugins/` 中有 Aligned Extensions 的包。
 
-### 步骤 3. 创建安装目录
+**固定目录写法与版本核对**（本仓库约定，可选）。项目放在 bootstrap 的 /root/ACP_HCS，Core 的 tar 归档为 /root/packages/core.tar，Aligned 的 tgz 在 /root/packages/aligned/，Agnostic 在 /root/packages/agnostic/（不复制进 plugins），/root/packages/publish/ 供 Violet 发布使用。确认校验值与下载记录一致。
+
+```bash
+tar -xf /root/packages/core.tar -C /root
+cp /root/packages/aligned/*.tgz /root/installer/plugins/
+ls /root/installer/plugins/
+find /root/installer -name product.yaml -exec grep -H -F 1.36.4-acp.4 {} \;
+```
+
+若版本字段未直接列出，以 Core 发布清单核对。确认解压路径为 /root/installer，版本匹配且 plugins 内有全部 Aligned 包。
+
+**可复用命令环境**（通用示例，含双集群变量；重新登录终端后需重新执行）。先将以下示例替换为安装 YAML 中的实际值：
+
+```bash
+D=/root/acp-install
+I=/root/installer
+PLATFORM='acp.example.com'       # global.platform.address
+W='prod01'                       # cluster.clusterName（业务集群，供 Violet 双集群发布使用）
+REG='registry.example.com:443'   # global.registry.address
+USER_REG='registry-user'         # global.registry.username
+REGION='region-1'                # provider.hcs.credential.region
+DOMAIN='hcs.example.com'         # provider.hcs.credential.externalGlobalDomain
+case "$(uname -m)" in
+  x86_64) ARCH=amd64 ;;
+  aarch64) ARCH=arm64 ;;
+esac
+AC="$I/res/$ARCH/ac"
+ls -l "$AC"
+getent hosts "$PLATFORM"
+nc -vz "iam-apigateway-proxy.$DOMAIN" 443
+for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
+```
+
+确认 ac 可执行，平台域名指向 Global VIP，四个 API 均可达。VIP 由后续创建，此时不要求 6443 已监听。
+
+#### 步骤 3. 创建安装目录
 
 ```bash
 mkdir -p <install-dir>     # 原文示例 /root/global-install
@@ -370,7 +744,21 @@ mkdir -p <install-dir>     # 原文示例 /root/global-install
 
 不要编辑 `manifests/` 中的文件。
 
-### 步骤 4. 复制并修改 install-config.yaml
+**固定目录与 SSH 密钥初始化**（本仓库约定，可选）：使用固定目录时 `<install-dir>` 即 `$D/global`。首次安装用空目录，后续重试保留原目录；`cp -n` 不会覆盖已有文件。
+
+```bash
+umask 077
+D=/root/acp-install
+cd /root/ACP_HCS
+mkdir -p "$D/global" /root/.ssh
+cp -n global/02-install-config.yaml "$D/global/install-config.yaml"
+chmod 600 "$D/global/install-config.yaml"
+# 已有密钥时跳过生成，查看实际使用的 .pub 文件
+test -f /root/.ssh/acp || ssh-keygen -t ed25519 -f /root/.ssh/acp
+cat /root/.ssh/acp.pub
+```
+
+#### 步骤 4. 复制并修改 install-config.yaml
 
 1. 把本仓库的 [02-install-config.yaml](02-install-config.yaml) 传到 bootstrap 节点，复制为 `<install-dir>/install-config.yaml` 并设为私有：
 
@@ -391,7 +779,7 @@ grep -nE '^[^#]*<[^>]+>' <install-dir>/install-config.yaml
 
 **预期结果**：无输出。未知或拼错的字段会让 `ac` 在做任何变更前报错，错误给出字段路径。
 
-### 步骤 5. （可选）渲染 manifests 检查
+#### 步骤 5. （可选）渲染 manifests 检查
 
 ```bash
 <extract-dir>/res/<arch>/ac adm alpha global manifests \
@@ -409,7 +797,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 - 复用：按磁盘上的文件应用，跳过渲染时的检查（如凭据是否可用）。`ac` 每次仍读取 `install-config.yaml`、校验文件、检查仓库；`global` 段的修改生效，更改后的基础设施凭据、加密密钥不生效。
 - 重新渲染：替换整个 `manifests/`。已应用的 Secret 不变，更改后的基础设施凭据或加密密钥仍不生效。
 
-### 步骤 6. 执行安装
+#### 步骤 6. 执行安装
 
 执行前确认凭据正确，镜像、flavor、可用区、VPC、子网、安全组名称正确；错误的凭据或名称会让安装停在第 4 阶段。
 
@@ -434,7 +822,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 **预期结果**：`create` 在安装完成后无错误返回，bootstrap 集群已删除，`<install-dir>/output/kubeconfig` 已生成。
 
-### 步骤 7. 监控安装阶段
+#### 步骤 7. 监控安装阶段
 
 在 bootstrap 节点另开终端：
 
@@ -464,7 +852,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 某阶段不推进时按第 8 节处理。
 
-### 步骤 8. 验证
+#### 步骤 8. 验证
 
 `create` 返回即安装完成，但部分平台组件还需几分钟才能就绪。先等基础模块达到 `Completed Healthy`，再完成以下检查。
 
@@ -545,23 +933,51 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 
 7. **Cluster Plugins**（Web Console，无命令行）：打开 **管理员 > Marketplace > Cluster Plugins**，确认必需应用可用且无安装失败。
 
-### 步骤 9. 备份安装目录
+#### 步骤 9. 备份安装目录
 
 `<install-dir>` 保存 `install-config.yaml`、渲染的 manifests、`output/kubeconfig` 和日志的唯一副本；`output/kubeconfig` 和 `logs/` 只存在于此，`output/kubeconfig` 不会自动续期。回收 bootstrap 节点前把整个目录复制到安全位置（不要提交到本仓库）。
 
 **检查**：备份位置中有 `install-config.yaml`、`manifests/`、`output/kubeconfig`、`logs/`。
 
+**归档命令**（通用示例，备份到已挂载的受控加密存储，示例挂载点 /mnt/backup）：
+
+```bash
+mountpoint -q /mnt/backup &&
+tar -C /root -czf "/mnt/backup/acp-$(date +%Y%m%d-%H%M%S).tgz" acp-install
+```
+
+用 `tar -tzf 归档文件路径` 确认 install-config.yaml、manifests/ 和日志、Global 的 output/kubeconfig 都在。归档含密钥和明文凭据，仅限授权管理员访问。将 SSH 私钥单独托管。备份验证前保留 bootstrap，兼作仓库时长期保留。
+
 安装后注意：
 
-- **扩展包发布**：ACP Common Agnostic Extensions 和 Aligned Extensions 的 Operator 安装后按[扩展发布命令](../deploy.md#publish)执行并核对 OperatorHub。
+- **扩展包发布**：ACP Common Agnostic Extensions 和 Aligned Extensions 的 Operator 安装后按下方[发布扩展（Violet）](#publish) 执行并核对 OperatorHub。
 - `ac` 把 HCS 凭据保存在 `global` 上的 `global-credential` Secret 中。修改 IaaS 密码时需要更新该 Secret；更新命令文档未说明（业务集群凭据 Secret 的做法是 `ac patch secret ... --type=merge --patch-file=<file>`，是否适用于 `global-credential` 文档未说明）。
 - 不要删除 `global` 上的 `global-credential` 和 `global-encryption-provider-config` Secret，否则无法创建新的控制面机器。
 - 不要在 `global` 上删除 Cluster API `Cluster` `global`、它的 `KubeadmControlPlane` 或 provider 的基础设施对象，删除会销毁集群机器。
 - 修改运行中的集群：改对象，不要改 `install-config.yaml` 后重跑 `create`（见第 6 节）。
 
+<a id="publish"></a>
+**发布扩展（Violet）**（通用命令）。将 Agnostic 包和 Aligned 中的 Operator 包放到 /root/packages/publish/，用 `violet show 包路径` 确认类型和版本。使用 Violet 4.2.13+，在控制台个人资料 → API Tokens 创建短期令牌。以下示例向两套集群发布同一批 Operator，只需业务集群时将 clusters 改为 "$W"。集群插件按亲和性分发。
+
+```bash
+(
+  set -e
+  set +x
+  read -rsp '平台令牌 > ' TOKEN
+  echo
+  read -rsp '仓库密码 > ' PASS
+  echo
+  violet push /root/packages/publish --platform-address "https://$PLATFORM" \
+    --platform-token "$TOKEN" --clusters "global,$W" \
+    --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
+)
+```
+
+在 OperatorHub 和插件列表核对约定的名称和版本。按交付范围另行安装所需组件。
+
 下一步：[创建业务集群](../workload/README.md)。
 
-## 4. install-config.yaml 改值说明
+### 4. install-config.yaml 改值说明
 
 每个字段的含义、约束、原文模板编号 `(n)` 和对应行名都已写在 [02-install-config.yaml](02-install-config.yaml) 的行注释中，填写时以注释为准。跨字段规则汇总：
 
@@ -575,7 +991,7 @@ HCS 取 `--provider hcs`。该步骤只运行不需要 bootstrap 集群的检查
 - worker 组没有 `var-lib-etcd`；省略 `computes` 时平台只运行在控制面节点上。
 - `controlPlane` 的字段规则同样适用于每个 `computes[]` 条目；`computes[]` 另有 `name`（DNS-1123 label，渲染对象名为 `global-<name>`）、`replicas`（默认 `0`，不能为负）、`deployMode`（`base` 时平台以 `base` 模式安装）。
 
-### 启用可选拓扑
+#### 启用可选拓扑
 
 模板默认每个节点一个子网、一块网卡。下列变体在模板中是注释块，必须在 `create` 前设置，并建议先执行步骤 5 渲染检查结果。
 
@@ -599,7 +1015,7 @@ controlPlane:
 
 **节点组单独放置**：取消节点组的 `hcs` 块注释，只保留与 `provider.hcs` 不同的字段。要把 worker 分布到多个可用区，在 `computes[]` 中写多个条目，每个条目设置不同的 `hcs.availabilityZone`；单个节点组不会自动跨可用区。原文没有给出多可用区的完整示例。
 
-## 5. 渲染出的对象
+### 5. 渲染出的对象
 
 `ac adm alpha global manifests`（或 `create`）在 `<install-dir>/manifests/` 中写出以下对象，均在 `cpaas-system`。原文没有给出这些对象的完整 YAML，本仓库不提供；以实际渲染结果为准。
 
@@ -632,11 +1048,11 @@ ac -n cpaas-system get machinedeployment global-worker \
   -o jsonpath='{.spec.template.spec.version}{"\n"}{.spec.template.spec.infrastructureRef.name}{"\n"}{.spec.template.spec.bootstrap.configRef.name}{"\n"}'
 ```
 
-## 6. 部署后运维
+### 6. 部署后运维
 
 以下命令在已登录平台的机器上执行（`ac config use-cluster global`），对象在 `cpaas-system`。`ac adm alpha global create` 只负责创建：修改运行中的集群改对象，不要改 `install-config.yaml` 后重跑 `create`。
 
-### 控制面 ELB 与 VIP
+#### 控制面 ELB 与 VIP
 
 字段：`provider.hcs.elb`（原文编号 6），各字段与规划行的对应见 [02-install-config.yaml](02-install-config.yaml) 行注释和参数表 NET-04 ~ NET-09。
 
@@ -647,7 +1063,7 @@ ac -n cpaas-system get machinedeployment global-worker \
 - bootstrap 节点安装期间要访问 VIP 的 `TCP/6443`，必须在集群 VPC 内，否则停在第 5 阶段。
 - 删除 `global` 时 ELB 及其监听、后端池、健康检查一起删除，释放 VIP、L4、L7 地址。
 
-### controlPlaneHA 与 server group
+#### controlPlaneHA 与 server group
 
 字段：`provider.hcs.controlPlaneHA`（原文编号 9，规划行 GCP-03），默认启用、`soft-anti-affinity`。
 
@@ -674,14 +1090,14 @@ ac -n cpaas-system get hcscluster global \
 | `False ControlPlaneHAPending` | 读 message，等它提到的控制面机器或 ECS 操作完成；一直不完成时联系技术支持 |
 | `False ControlPlaneHAFailed` | 读 message，检查 HCS 容量和策略：`anti-affinity` 下主机数量不足时 ECS 创建失败；都正确时联系技术支持 |
 
-### 可用区
+#### 可用区
 
 - 所有控制面节点在同一个可用区：`ac` 为控制面渲染一个 `HCSMachineTemplate`，它为由它创建的所有机器选一个可用区。
 - 可用区取 `controlPlane.hcs.availabilityZone`（GCP-05），未设置时取 `provider.hcs.availabilityZone`（HCS-11），都未设置时 provider 选 HCS 报告的第一个可用区。provider 拒绝 HCS 未返回的名称；不可用的可用区中 ECS 创建会失败。
 - worker 节点组：一个节点组的所有副本在同一个可用区，单个节点组不会自动跨可用区；不同节点组可以选不同可用区（`computes[].hcs.availabilityZone`，GW-05）。
 - 已有的池管理持久盘会把替换实例锁定在该盘所在可用区；如果模板显式选择了其他可用区，替换会因可用区冲突失败。
 
-### 磁盘
+#### 磁盘
 
 | 列表 | 盘 | 挂载点 | 渲染到 | 实例被替换时 |
 |---|---|---|---|---|
@@ -694,7 +1110,7 @@ ac -n cpaas-system get hcscluster global \
 - worker 组没有 `var-lib-etcd`。
 - 启用 raw 盘、第二网卡见 [启用可选拓扑](#启用可选拓扑)。
 
-### 主机名
+#### 主机名
 
 `hosts[].hostname` 必须是集群内唯一的 DNS-1123 subdomain（小写字母、数字、`-`、`.`；以字母或数字开头和结尾；最多 253 字符），其他值 `ac` 拒绝。
 
@@ -705,7 +1121,7 @@ ac -n cpaas-system get hcscluster global \
 
 依赖 FQDN 解析的应用（`hostname -f`、带 SAN 的证书、日志标签）使用带点形式。FQDN 主机名迁移只用于 `cluster-api-provider-hcs` v1.0.1 之前创建的集群；用 4.5 的 `ac` 新装的集群不需要。旧版本迁移不属于本次新装。
 
-### 替换控制面节点（修改机器规格）
+#### 替换控制面节点（修改机器规格）
 
 修改 CPU、内存、磁盘、镜像：新建 `HCSMachineTemplate`，把 `KubeadmControlPlane.spec.machineTemplate.infrastructureRef.name` 指向它，控制面逐台替换。原文步骤以 worker 为例写出，控制面「use the same steps and patch `KubeadmControlPlane.spec.machineTemplate.infrastructureRef.name` instead」。`dataVolumes[]` 在替换时不保留；`/var/cpaas` 在池的 `persistentDisks[]` 中，保持 `maxSurge: 0` 且池中没有空闲条目时由替换节点接管。
 
@@ -730,7 +1146,7 @@ ac -n cpaas-system get hcscluster global \
 
 **预期结果**：所有控制面 `Machine` 都是新的，`status.readyReplicas` 等于 `spec.replicas`。
 
-### 修改控制面池的规则
+#### 修改控制面池的规则
 
 - 持久盘条目被 provider 接受后，不要修改 `slot`、`size`、`type`、`format`、`mountPath`；不要删除该条目；不要重命名有持久盘的主机。`rawDisks` 加在列表末尾。
 - 可以给已有主机追加 `persistentDisks[]` 条目：provider 创建 EVS 盘，节点替换时才格式化和挂载。
@@ -739,7 +1155,7 @@ ac -n cpaas-system get hcscluster global \
 - 手写 `networks[]` 条目时，`subnetName` 与 `subnetId` 二选一。
 - 替换节点只有在池中没有空闲条目时才保证接管被替换节点的持久盘（3 节点控制面池恰好 3 个条目）。
 
-### worker 扩缩容
+#### worker 扩缩容
 
 **扩容**：
 
@@ -787,7 +1203,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 **预期结果**：机器数量与新副本数一致。
 
-### 新增 worker 节点组
+#### 新增 worker 节点组
 
 用于需要独立地址、flavor 或可用区的 worker。YAML：[05-new-worker-group.yaml](05-new-worker-group.yaml)。
 
@@ -829,9 +1245,9 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
      -l cluster.x-k8s.io/deployment-name=global-<new-group> -w
    ```
 
-   **预期结果**：每个 `Machine` 为 `Running`，`ac get nodes` 中新节点 `Ready`。原文：`ac` 的 `destroy` 只删除 `ac` 渲染的对象，自己创建的模板需自行删除。
+**预期结果**：每个 `Machine` 为 `Running`，`ac get nodes` 中新节点 `Ready`。原文：`ac` 的 `destroy` 只删除 `ac` 渲染的对象，自己创建的模板需自行删除。
 
-### 替换 worker（修改机器规格）与更新 bootstrap 模板
+#### 替换 worker（修改机器规格）与更新 bootstrap 模板
 
 - 改 CPU、内存、磁盘、镜像：导出当前 `HCSMachineTemplate`，改名并删除服务端字段（同 [替换控制面节点](#替换控制面节点修改机器规格)），`ac apply` 后执行：
 
@@ -851,7 +1267,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 两种情况都用 `ac get machines.cluster.x-k8s.io -n cpaas-system -w` 观察，每台机器运行在新模板上后完成。只改机器规格，不要修改 `MachineDeployment` 的 `spec.version`。
 
-### MachineHealthCheck
+#### MachineHealthCheck
 
 **控制面**：[03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml)，`<cluster-name>` 填 `global`，名称见 GCP-17。
 
@@ -866,9 +1282,9 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 - 选择器为 `cluster.x-k8s.io/deployment-name` 存在，即各 `MachineDeployment` 的 Machine；`nodeStartupTimeout: 30m`；`Ready` 为 `Unknown` 或 `"False"` 持续 `600s` 视为不健康。
 - 前提与风险同上；原文未说明池管理持久盘（var-cpaas）在此场景下是否随替换保留。
 
-## 7. 删除与重来
+### 7. 删除与重来
 
-### 安装中途失败后重来
+#### 安装中途失败后重来
 
 | 情况 | 做法 |
 |---|---|
@@ -876,7 +1292,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 | 需要改 `global.registry` 而 bootstrap 集群已启动 | 先在 `setup.sh` 目录执行 `bash cleanup.sh -y`，再重跑 `create` |
 | 集群从未响应过 | 不能用 `ac` 删除，需在 HCS 侧清理失败的安装 |
 
-### 删除 global 集群
+#### 删除 global 集群
 
 先删除业务集群（[workload/README.md](../workload/README.md) 删除业务集群），再删除 `global`。`destroy` 使用 `global-credential` Secret 中的凭据删除 `global` 集群及其创建的 HCS 资源。
 
@@ -898,7 +1314,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 - 集群以 `401`、`403` 或不受信任证书拒绝 kubeconfig 时，`destroy` 不删除任何东西就停止。
 - `destroy` 不改动 bootstrap 节点。`ac adm alpha cluster destroy --cluster global` 会被拒绝。
 
-## 8. 排障
+### 8. 排障
 
 「联系技术支持」时附上相关命令输出和日志。
 
@@ -946,7 +1362,7 @@ ac describe hcsmachine <machine-name> -n cpaas-system
 
 其余节点运维故障（子网不可用、替换因可用区冲突失败等）的处理见第 6 节对应小节。
 
-## 参考来源
+### 参考来源
 
 - https://docs.alauda.io/container_platform/4.5/overview/release_notes.html
 - https://docs.alauda.io/container_platform/4.5/overview/alauda_os_support_matrix.html
@@ -958,10 +1374,12 @@ ac describe hcsmachine <machine-name> -n cpaas-system
 - https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/create_cluster.html
 - https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html
 - https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/deleting.html
+- https://docs.alauda.io/container_platform/4.5/install/next_steps.html
 - https://docs.alauda.io/container_platform/4.5/install/validation.html
 - https://docs.alauda.io/container_platform/4.5/install/prepare/planning.html
 - https://docs.alauda.io/container_platform/4.5/install/prepare/communication_matrix.html
 - https://docs.alauda.io/container_platform/4.5/install/prepare/external-platform-image-registry.html
+- https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/prerequisites.html
 - https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html
 - https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/huawei-cloud-stack.html
 - https://docs.alauda.io/container_platform/4.5/configure/nodes/alauda_os/machine-health-check.html

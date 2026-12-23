@@ -1,36 +1,44 @@
 # ACP 4.5.1 on Huawei Cloud Stack 部署仓库
 
-> **本次只建三节点 Global**，使用[单集群操作步骤](global/global-only.md)和[专用 YAML](global/02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
+按集群类型组织：**只建 `global` 集群看 [global/README.md](global/README.md)，建业务（workload）集群看 [workload/README.md](workload/README.md)**。两份文档各自自包含，部署过程无需访问产品文档站。交付前先按 [交付检查单](delivery-checklist.md) 逐项确认客户环境。
 
-**首次交付从 [现场部署手册](deploy.md) 开始。** 按顺序准备 HCS 和安装包，按手册复制并修改两份 install-config.yaml、业务集群 HCS 凭据文件和镜像 ConfigMap，再分阶段执行安装与验收。部署过程无需访问产品文档站。
-
-标准路径采用同项目、同 VPC、共享外部镜像仓库、每集群 3 控制面 + 3 worker。特殊拓扑按下方分册手工填写，任选一条路径，避免重复创建资源。
+本次现场为三节点 `global` 单集群（无独立 worker、无业务集群）：执行 global 文档**第一部分**，现场参数（地址、凭据 ID、规格、镜像等）已于 2026-12-23 逐项核实并写入。其他环境或通用双集群方案用 global 文档**第二部分**与 workload 文档，按参数表填值，任选一条路径，避免重复创建资源。
 
 | 项目 | 值 |
 |---|---|
 | 产品版本 | Alauda Container Platform 4.5.1（Kubernetes v1.36.4-acp.4） |
 | 基础设施 | Huawei Cloud Stack，provider `hcs` |
 | 节点操作系统 | Alauda OS（`qcow2` 镜像） |
-| 部署拓扑 | 1 套 `global` 集群 + 1 个业务（workload）集群，都在 HCS 上；不含容灾 |
+| 部署拓扑 | 本次：1 套 `global` 集群（3 控制面）；通用：1 套 `global` + 1 个业务集群，都在 HCS 上，不含容灾 |
 | 安装工具 | `ac adm alpha global create`（`global`）、`ac adm alpha cluster create`（业务集群） |
+
+## 怎么用本仓库
+
+| 要做什么 | 看哪份文档 |
+|---|---|
+| 交付前确认客户环境（账号权限、配额、网络、镜像仓库、bootstrap、负载规划） | [delivery-checklist.md](delivery-checklist.md) |
+| 本次三节点 `global` 单集群部署 | [global/README.md](global/README.md) 第一部分（含解压上传、创建、验收、EIP、扩展发布、归档全流程） |
+| 其他环境部署 `global`（含 worker、双集群规划、参数表、运维、删除、排障） | [global/README.md](global/README.md) 第二部分 |
+| 创建业务集群（前提：`global` 已部署并验证） | [workload/README.md](workload/README.md) |
 
 ## 目录
 
 ```text
 .
-├── deploy.md                    现场部署手册（从这里开始）
-├── README.md                    本页
+├── README.md                    本页（导航 + 版本对照 + 重要提示）
 ├── delivery-checklist.md        交付检查单 + 部署流程总览（交付前先看，逐项确认客户环境）
 ├── .gitignore                   忽略真实凭据、kubeconfig、私钥、安装目录输出
 ├── global/                      先部署这一套
-│   ├── README.md                global 集群完整部署文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
+│   ├── README.md                global 集群主文档：第一部分=本次三节点现场部署；第二部分=通用参考
 │   ├── 01-mirror-registry-auth.txt.example      离线仓库凭据模板（两行：用户名 / 密码）
-│   ├── 02-install-config.yaml   global 完整模板
+│   ├── 02-install-config.yaml   global 完整模板（通用）
+│   ├── 02-global-only.yaml      本次三节点专用模板（现场参数已预填，凭据为占位符）
+│   ├── poc-install/             本次 PoC 已填测试值的专用输入（含测试凭据，不要修改）
 │   ├── 03-machinehealthcheck-control-plane.yaml
 │   ├── 04-machinehealthcheck-worker.yaml
 │   └── 05-new-worker-group.yaml
 └── workload/                    global 完成后部署
-    ├── README.md                业务集群完整部署文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
+    ├── README.md                业务集群主文档：前提 → 环境参数表 → 步骤 1-9 → 改值说明 → 运维 → 删除 → 排障
     ├── 01-hcs-credential.env.example       HCS 凭据模板（真实文件 hcs-credential.env 不入库）
     ├── 02-hcs-image-configmap.yaml.example image ConfigMap 模板（镜像登记，供平台升级定位镜像）
     ├── 03-registry-credential-secret.yaml.example 专用仓库 RegistryCredential Secret 模板
@@ -46,19 +54,19 @@
 
 | 步骤 | 做什么 | 文档 |
 |---|---|---|
-| 0 交付准备 | 环境检查单逐项确认（账号权限、配额、网络、镜像仓库、bootstrap 节点、负载规划）→ 填两份环境参数表 → 下载安装包 | [delivery-checklist.md](delivery-checklist.md) |
-| 1 global | 前置条件 → 填环境参数表 → bootstrap 节点 → 解压安装包 → 建安装目录 → 填 `install-config.yaml` → `global create` → 监控 8 个阶段 → 验证 → 备份安装目录 | [global/README.md](global/README.md) |
-| 2 workload | 前提（global 已部署）→ 填环境参数表 → 凭据 Secret → image ConfigMap → 镜像仓库 → 填 `install-config.yaml` → `cluster create` → 监控 4 个阶段 → 验证 → 保留安装目录 | [workload/README.md](workload/README.md) |
-| 3 平台收尾与验收 | 扩展包发布、镜像登记 → 备份归档 → 演示/培训 | [delivery-checklist.md](delivery-checklist.md) |
+| 0 交付准备 | 环境检查单逐项确认 → 填环境参数表 → 下载安装包 | [delivery-checklist.md](delivery-checklist.md) |
+| 1 global | 本次：按第一部分核对现场值 → 安装副本 → 解压/仓库/上传 → `global create` → 8 阶段 → 验收/EIP → 备份。通用：前置条件 → 参数表 → 步骤 1-9 | [global/README.md](global/README.md) |
+| 2 平台收尾与验收 | 扩展包发布（Violet）、镜像登记、备份归档、演示/培训 | [global/README.md](global/README.md) 第一部分第 8、10、11 节 / 第二部分步骤 9；[delivery-checklist.md](delivery-checklist.md) |
+| 3 workload（本次不做） | 凭据 Secret → image ConfigMap → 镜像仓库 → `cluster create` → 4 阶段 → 验证 → 保留安装目录 | [workload/README.md](workload/README.md) |
 
 ## 重要提示
 
 - **`ac adm alpha` 是 Technology Preview。** `ac adm alpha global create` 和 `ac adm alpha cluster create` 都属于 `ac adm alpha` 命令，Release Notes 标注为 Technology Preview。项目立项和合同中需要说明。
 - **4.5 起不能从 Web Console 创建 HCS 集群。** Release Notes 的 Deprecations and Removals 写明该功能已移除，改用 `ac adm alpha cluster create`。
 - **bootstrap 节点必须在 `global` 集群的 VPC 内。** 控制面 VIP 是该 VPC 内 ELB 的私网地址，bootstrap 节点在其他 VPC 时访问不到 `TCP/6443`，安装停在第 5 阶段。
-- **真实 AK/SK、密码、私钥、kubeconfig 不得提交到本仓库。** 只提交模板；填好的 `install-config.yaml` 放在安装目录（不在仓库工作区内），`hcs-credential.env` 用完即删，已由 [.gitignore](.gitignore) 忽略。填好的环境参数表另行保存。
+- **真实 AK/SK、密码、私钥、kubeconfig 不得提交到本仓库。** 只提交模板；填好的 `install-config.yaml` 放在安装目录（不在仓库工作区内），`hcs-credential.env` 用完即删，已由 [.gitignore](.gitignore) 忽略。填好的环境参数表另行保存。例外：`global/poc-install/` 两个文件是本次 PoC 的测试专用输入，经仓库所有者明确授权入库，仅含测试凭据，其他环境不得复用。
 - 镜像、flavor、可用区等按 HCS API 名称填写，不能填租户控制台的显示名；名称或凭据错误会让 `global` 安装停在第 4 阶段。
-- Cluster Endpoint 是 provider 创建的 HCS ELB，每个集群预留 1 个 VIP、2 个 L4 地址、2 个 L7 地址；集群创建后不能更改。
+- Cluster Endpoint 是 provider 创建的 HCS ELB，每个集群预留 1 个 VIP、2 个 L4 地址、2 个 L7 地址；集群创建后不能更改。**ELB 由 provider 创建，不要预建 ELB 或绑定 VIP**。
 - 安装目录是 `install-config.yaml`、`output/kubeconfig`、日志和业务集群自动生成的加密密钥的唯一副本，回收 bootstrap 节点前必须备份。
 - 每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。
 - 删除集群会删除持久盘和 raw 盘，数据不可恢复。
@@ -84,4 +92,4 @@ docs.alauda.io 按次版本划分路径（`/container_platform/4.5/`），没有
 
 ## 文档说明
 
-两份部署文档基于 docs.alauda.io 4.5（原文仓库 https://github.com/alauda/acp-docs@release-4.5，提交 593f4f9，获取日期 2026-12-04），按 4.5.1 核对（2026-12-22）。各文档末尾列出参考来源。
+两份部署文档基于 docs.alauda.io 4.5（原文仓库 https://github.com/alauda/acp-docs@release-4.5，提交 593f4f9，获取日期 2026-12-04），按 4.5.1 核对（2026-12-22）。各文档末尾列出参考来源。本次现场参数于 2026-12-23 经 HCS 控制台截图与 kind 上 endpoint 实测逐项核实。
