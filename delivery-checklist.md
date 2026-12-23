@@ -154,7 +154,7 @@
 1. **HCS 资源**（客户）：创建 VPC、安全组、子网，预留静态 IP；按 1.4 放行端口；按 1.3 确认配额。
 2. **账号权限**（客户 + 交付）：按 1.2 开通权限，一起跑实测清单。
 3. **镜像上传**（客户）：Alauda OS `qcow2` 上传 HCS，记录镜像名。
-4. **镜像仓库**（交付）：先准备有推送和拉取权限的外部仓库；或离线时在 bootstrap 节点装 mirror-registry（[global/01-mirror-registry-auth.txt.example](global/01-mirror-registry-auth.txt.example)）。
+4. **镜像仓库**（交付）：先准备有推送和拉取权限的外部仓库；或离线时在 bootstrap 节点装 mirror-registry（[安装及验证](global/README.md#upload)）。
 5. **bootstrap 节点**（客户提供虚拟机 + 交付自检）：按 1.6 规格和自检命令逐项过。
 
 完成标志：权限实测通过；镜像/子网/安全组按名称可查；bootstrap 自检通过、IAM 端点可达；仓库 `/v2/` 返回 200/401。
@@ -163,7 +163,7 @@
 
 按 [global/README.md](global/README.md) 步骤 1-9，每步做什么：
 
-1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。进入 installer 依次上传 all 和 necessary，确认均成功，详见 [global/README.md 仓库准备与上传](global/README.md#upload)。
+1. 解压 Core Package，Aligned Extensions 复制进 `plugins/`（Agnostic 不复制）。进入 installer 依次上传 all 和 necessary，确认均成功，详见 [平台镜像上传命令](global/README.md#registry-push)。
 2. 建安装目录 `<install-dir>`。
 3. 把 [global/02-install-config.yaml](global/02-install-config.yaml) 复制为 `<install-dir>/install-config.yaml`，按参数表填值，`chmod 600`。
 4. （可选）`ac adm alpha global manifests --dir <install-dir> --provider hcs` 渲染检查，确认占位符无残留。

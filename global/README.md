@@ -18,7 +18,7 @@
 | [02-install-config.yaml](02-install-config.yaml) | 完整模板，复制到 bootstrap 节点的 `<install-dir>` 后填写 | 步骤 4 | 文件头「使用前必改」清单 → 参数表行名 |
 | [02-global-only.yaml](02-global-only.yaml) | 本次三节点 Global 专用模板（无独立 worker），已预填现场参数，凭据为占位符 | 第一部分，其他环境做同构部署时 | 仓库/平台密码、AK/SK、SSH 公钥 |
 | [install-config.yaml](install-config.yaml) | 本次 PoC 已填测试值的安装配置（含测试 AK/SK、仓库账号、平台密码、公钥） | 第一部分第 3 节，复制到安装目录使用 | 无（全部已填妥） |
-| [mirror-registry-auth.txt](mirror-registry-auth.txt) | 本次 PoC mirror-registry 测试凭据 | 第一部分第 5 节 | 无 |
+| [mirror-registry-auth.txt](mirror-registry-auth.txt) | 本次 PoC mirror-registry 测试凭据 | 第一部分第 4 节，可选，亦可交互输入 | 无 |
 | [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example) | 镜像登记模板 | 第一部分第 8 节 | IMG-01 至 IMG-07 |
 | [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，安装完成后需要自动修复不健康控制面节点时用 | 部署后运维 | GCP-17；`<cluster-name>` = `global` |
 | [04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) | worker MachineHealthCheck，安装完成后用 | 部署后运维 | GW-17；`<cluster-name>` = `global` |
@@ -109,16 +109,7 @@ chmod 600 "$D/install-config.yaml"
 | cluster.sshKeys | SSH 公钥文件 .pub 的完整一行 |
 | provider.hcs.credential | My Settings → Access Keys 取 AK/SK，Resource Spaces 取项目 ID。region API 名、外部根域名（不含协议）本次已确认为 `sa-fb-1` / `fincloud.com`，其他环境向管理员获取 |
 
-### 4. 解压并设置现场命令环境
-
-```bash
-tar -xf /root/packages/core.tar -C /root
-cp /root/packages/aligned/*.tgz /root/installer/plugins/
-ls /root/installer/plugins/
-find /root/installer -name product.yaml -exec grep -H -F 1.36.4-acp.4 {} \;
-```
-
-若版本字段未直接列出，以 Core 发布清单核对。确认解压路径为 /root/installer，版本匹配且 plugins 内有全部 Aligned 包。**不要复制 Agnostic**（第 10 节通过 Violet 发布）。若重新登录终端，重新执行以下环境设置。
+**设置命令环境**。重新登录终端后，先重新执行本段。
 
 ```bash
 D=/root/global-install
@@ -133,47 +124,98 @@ case "$(uname -m)" in
   aarch64) ARCH=arm64 ;;
 esac
 AC="$I/res/$ARCH/ac"
-ls -l "$AC"
-getent hosts "$PLATFORM"
 nc -vz "iam-apigateway-proxy.$DOMAIN" 443
 for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
 ```
 
-确认 ac 可执行，平台地址可解析，四个 API 均可达（2026-12-23 已实测通过）。VIP 由后续创建，此时不要求 6443 已监听。
+确认四个 API 端口可达。VIP 在创建集群时分配。
 
+<a id="upload"></a>
 <a id="poc-upload"></a>
-### 5. 安装 mirror-registry 并上传 payload
+### 4. 创建镜像仓库
 
-本次 kind 兼作 mirror-registry，使用[仓库测试凭据](mirror-registry-auth.txt)，跳过凭据模板复制和编辑。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。保留该主机和数据盘，安装后长期保留。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址；若节点无法信任该链，改用已受信的仓库后再安装。
+在 kind 上用 root 执行。将 `mirror-registry-v3.1.2-5.x86_64.tar.gz` 放在 `/root/packages/`。首次安装默认监听 HTTPS 443，数据写入 `/opt/mirror-registry/data`。确认端口空闲、数据盘挂载正确。已有可用仓库直接到第 5 节。
 
-```bash
-cd /root/mirror
-install -m 600 /root/ACP_HCS/global/mirror-registry-auth.txt /root/mirror/mirror-registry-auth.txt
-./mirror-registry install --auth-file mirror-registry-auth.txt --data-dir /cpaas/registry --listen 443
-```
-
-**上传** 在受控终端运行，关闭命令跟踪。密码由工具作为参数接收，运行期间可能对有权限查看进程的用户可见。
+**解压安装包**
 
 ```bash
-cd "$I"
-curl -sS -o /dev/null -w '%{http_code}\n' "https://$REG/v2/"
+cd /root/packages
+tar -xzf mirror-registry-v3.1.2-5.x86_64.tar.gz
+cd mirror-registry-v3.1.2-5.x86_64
 ```
 
-200 或 401 表示 HTTPS 端点有响应，仍需验证实际推送权限。证书报错先检查域名和 CA。以下两次上传都必须成功。
+**准备凭据，二选一**。确认可覆盖 `/root/registry.auth` 后执行。文件第一行为用户名，第二行为密码。
+
+使用本次已填凭据：
+
+```bash
+install -m 600 /root/ACP_HCS/global/mirror-registry-auth.txt /root/registry.auth
+```
+
+或交互输入。用户名填 `alauda`，密码与安装副本的 `global.registry.password` 保持一致。
 
 ```bash
 (
   set -e
   set +x
-  read -rsp '仓库密码 > ' PASS
-  echo
-  bash res/upload.sh all "$REG" "$USER_REG" "$PASS"
-  bash res/upload.sh necessary "$REG" "$USER_REG" "$PASS"
-  echo '两次上传成功'
+  umask 077
+  read -rp 'Registry username: ' USERNAME
+  read -rsp 'Registry password: ' PASSWORD
+  printf '\n'
+  test -n "$USERNAME" && test -n "$PASSWORD" || exit 1
+  printf '%s\n%s\n' "$USERNAME" "$PASSWORD" > /root/registry.auth
+  chmod 600 /root/registry.auth
 )
 ```
 
-核对仓库中已有本版产品镜像、版本控制器、安装制品及插件，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
+**安装并验证**。凭据写入成功后再执行。仓库已安装时只执行状态和访问检查。
+
+```bash
+./mirror-registry install --auth-file /root/registry.auth
+./mirror-registry status
+```
+
+确认服务为 `active (running)`。默认安装生成自签 CA，以下命令在 Ubuntu 上信任本机生成的 CA。使用已受信证书时跳过前两行。
+
+```bash
+install -m 644 /opt/mirror-registry/conf/ca.crt /usr/local/share/ca-certificates/alauda-registry.crt
+update-ca-certificates
+curl -fsS -u "$USER_REG" "https://$REG/v2/_catalog"
+```
+
+按提示输入密码。新仓库返回 `{"repositories":[]}`，已有仓库会列出镜像。401 时核对账号和密码。证书报错时检查 CA 和证书中的访问 IP。还需确认新节点信任该仓库证书。
+
+### 5. 解压 Core 并上传平台镜像
+
+在 kind 上执行。只将 Aligned 包放入 plugins，Agnostic 包留到第 10 节发布。
+
+```bash
+tar -xf /root/packages/core.tar -C /root
+cp /root/packages/aligned/*.tgz "$I/plugins/"
+ls -l "$AC"
+grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
+```
+
+确认 ac 可执行、版本匹配。上传时使用第 3 节的仓库地址和用户名，密码只在本次上传的子 Shell 中使用。
+
+<a id="registry-push"></a>
+
+```bash
+(
+  set -e
+  set +x
+  cd "$I"
+  REGISTRY_ADDRESS="${REG:?请先设置仓库地址}"
+  REGISTRY_USERNAME="${USER_REG-}"
+  read -rsp 'Registry password: ' REGISTRY_PASSWORD
+  printf '\n'
+  bash res/upload.sh all "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
+  bash res/upload.sh necessary "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
+  echo 'all 和 necessary 均已成功'
+)
+```
+
+两次上传都成功后再创建集群。`necessary` 会额外上传安装器等制品。失败时先检查仓库写权限和 plugins 中的包。HCS 由下一节的 `ac` 读取安装副本中的 `global.registry` 认证信息，跳过手动运行 `setup.sh`。
 
 ### 6. 渲染 manifests 并创建 Global
 
@@ -194,7 +236,7 @@ ls "$D/manifests"
 
 ### 7. 监控 8 个阶段
 
-等待安装的 8 个阶段完成。可在 kind 另开终端运行 `"$AC" adm alpha global status` 查看进度（bootstrap 集群存在时可用）。
+等待安装的 8 个阶段完成。可在 kind 另开终端运行 `/root/installer/res/amd64/ac adm alpha global status` 查看进度（bootstrap 集群存在时可用）。
 
 | # | 阶段 | 发生的事 | 完成条件 |
 |---:|---|---|---|
@@ -362,47 +404,8 @@ tar -C /root -czf "/mnt/backup/acp-global-$(date +%Y%m%d-%H%M%S).tgz" global-ins
 - [ ] **Agnostic Extensions 不要复制进 `plugins/`**（原文明确）：安装后与 Aligned Extensions 的 Operator 一起通过 Violet 发布（见步骤 9「安装后注意」）。
 - [ ] 准备外部平台镜像仓库，并上传目标版本的完整 payload（REG-01 ~ REG-03）。4.5 新安装不支持平台内置 Registry。
 
-  安装包解压并放好 Aligned 包后执行下方[仓库准备与上传](#upload)。先运行 `all`，再运行 `necessary`，两个命令都要传仓库地址、用户名和密码。匿名推送时用户名和密码均传空字符串。两次都成功后检查仓库清单。
-
-- [ ] 无外部仓库时，可在非生产环境按同节安装单实例 mirror-registry，使用 [两行凭据模板](01-mirror-registry-auth.txt.example)。示例监听 443，仓库地址填 `<bootstrap-ip>:443`，该机器须持续运行。
-
-- [ ] 从 Customer Portal 的 OS 下载页下载本版本发布的 Alauda OS 镜像，按节点架构选择，格式选 `qcow2`。
-
-<a id="upload"></a>
-**仓库准备与 payload 上传**（通用命令）。**已有仓库直接跳到上传。** 无仓库的测试环境可用单实例 mirror-registry。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。凭据文件只写两行，依次是用户名和密码。Global 安装 YAML 中的仓库地址与实际监听地址一致。
-
-```bash
-cd /root/mirror
-cp -n /root/ACP_HCS/global/01-mirror-registry-auth.txt.example mirror-registry-auth.txt
-chmod 600 mirror-registry-auth.txt
-vi mirror-registry-auth.txt
-./mirror-registry install --auth-file mirror-registry-auth.txt --data-dir /cpaas/registry --listen 443
-```
-
-保留该主机和数据盘。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址。若节点无法信任该链，改用已受信的仓库后再安装。
-
-**上传** 在受控终端运行，关闭命令跟踪。密码由工具作为参数接收，运行期间可能对有权限查看进程的用户可见。以下变量按第 3 节步骤 2 的环境设置（`I` 为解压目录、`REG` 为仓库地址、`USER_REG` 为仓库用户名）。
-
-```bash
-cd "$I"
-curl -sS -o /dev/null -w '%{http_code}\n' "https://$REG/v2/"
-```
-
-200 或 401 表示 HTTPS 端点有响应，仍需验证实际推送权限。证书报错先检查域名和 CA。以下两次上传都必须成功。
-
-```bash
-(
-  set -e
-  set +x
-  read -rsp '仓库密码 > ' PASS
-  echo
-  bash res/upload.sh all "$REG" "$USER_REG" "$PASS"
-  bash res/upload.sh necessary "$REG" "$USER_REG" "$PASS"
-  echo '两次上传成功'
-)
-```
-
-核对仓库中已有本版产品镜像、版本控制器、安装制品及插件，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
+- [ ] 无外部仓库时，按[创建镜像仓库](#upload)操作。替换为实际包名和架构，提前设置 REG 和 USER_REG。凭据格式见[两行模板](01-mirror-registry-auth.txt.example)。兼作仓库的节点须长期保留。
+- [ ] 从 Customer Portal 的 OS 下载页获取与节点架构匹配的 qcow2 镜像。
 
 #### 1.3 bootstrap 节点
 
@@ -410,7 +413,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "https://$REG/v2/"
 
 - [ ] **位于 `global` 集群所在 VPC 内**（NET-01）。安装期间它访问控制面 VIP 的 `TCP/6443`；VIP 是该 VPC 内 ELB 的私网地址，其他 VPC 中的 bootstrap 节点访问不到，安装停在第 5 阶段。
 - [ ] 硬件（x86_64 最低）：4 核、8 GB 内存、300 GB 以上磁盘（供解压 Core Package 的目录和 `/var/cpaas` 使用）。arm64 最低 6 核 12 GB，推荐 8 核 16 GB。
-- [ ] 若兼作 mirror-registry（安装方法见 1.2「无镜像仓库时」）：最低 4 核 8 GB、500 GB（300 GB 安装 + 200 GB 仓库数据），推荐 8 核 16 GB；数据目录放在 LVM 上；安装后不能回收。
+- [ ] 若兼作 mirror-registry（[安装步骤](#upload)）：最低 4 核 8 GB、500 GB（300 GB 安装 + 200 GB 仓库数据），推荐 8 核 16 GB；数据目录放在 LVM 上；安装后不能回收。
 - [ ] 静态 IP，安装期间不变。
 - [ ] 任意 64 位 Linux，有 Bash 和 `root`，并满足 `setup.sh` 的检查：
   - [ ] 以 `root` 运行 `ac`。
@@ -672,7 +675,6 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 
 1. 把 Core Package 上传到 bootstrap 节点并解压。解压出的 `installer/` 目录记为 `<extract-dir>`（EXE-01）。tar 包可执行 `tar -xf /root/packages/core.tar -C /root`（文件名按实物调整）。
 2. 把 ACP Common Aligned Extensions 的所有包复制到 `<extract-dir>/plugins/`。**不要复制 Agnostic Extensions**（安装后通过 Violet 发布，见步骤 9）。
-3. 如 payload 尚未上传到外部镜像仓库，按 1.2 节从 `<extract-dir>` 上传。
 
 `ac` 位于 `<extract-dir>/res/<arch>/ac`（`<arch>` 为 `amd64` 或 `arm64`），保持原位使用，不需要安装。
 
@@ -718,7 +720,7 @@ nc -vz "iam-apigateway-proxy.$DOMAIN" 443
 for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
 ```
 
-确认 ac 可执行，平台域名指向 Global VIP，四个 API 均可达。VIP 由后续创建，此时不要求 6443 已监听。
+确认 ac 可执行、四个 API 可达。按[上传命令](#registry-push)依次上传 all 和 necessary，成功后返回步骤 3。匿名推送时先执行 `USER_REG=""`，密码提示时直接回车。
 
 #### 步骤 3. 创建安装目录
 
