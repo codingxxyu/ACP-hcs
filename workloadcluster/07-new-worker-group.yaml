@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：workload/07-new-worker-group.yaml
+# 文件：workloadcluster/07-new-worker-group.yaml
 # 用途：集群运行后新增一个 worker 节点组（需要独立地址、flavor 或可用区时）。部署时不需要本文件。
 #       包含四个对象：HCSMachineConfigPool、HCSMachineTemplate、KubeadmConfigTemplate、MachineDeployment。
 # 来源：Manage Nodes on Huawei Cloud Stack 的 "Adding a Worker Node Group" 第 3 步 new-worker-group.yaml（逐字，
@@ -9,7 +9,7 @@
 # 名称：用 ac 创建的集群，已有节点组对象名为 <cluster-name>-<group>、<cluster-name>-<group>-config。
 #
 # 放在哪里：任一已 ac login 到平台的机器；对象创建在 global 集群的 cpaas-system 中。
-# 怎么用（原文命令，完整步骤见 workload/README.md「新增 worker 节点组」）：
+# 怎么用（原文命令，完整步骤见 workloadcluster/README.md「新增 worker 节点组」）：
 #   1. 子网必须已在 HCSCluster.spec.network.subnets 中，否则先 patch HCSCluster。
 #   2. 读取已有组的值：
 #      ac config use-cluster global
@@ -24,7 +24,7 @@
 #        -l cluster.x-k8s.io/deployment-name=<cluster-name>-<new-group> -w
 #   ac adm alpha cluster destroy 只删除 ac 渲染的对象；本文件创建的对象需自行删除。
 #
-# 使用前必改（右侧为 workload/README.md「环境参数表」中的行名）：
+# 使用前必改（右侧为 workloadcluster/README.md「环境参数表」中的行名）：
 #   <cluster-name>                      CL-11（业务集群名）
 #   <new-group>                         WW-18  新节点组名（DNS-1123 label，未被其他组使用；control-plane 为保留名）
 #   <replicas>                          WW-19

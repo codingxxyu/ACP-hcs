@@ -1,9 +1,9 @@
 # 交付检查单与部署流程（HCS）
 
-> 部署执行文档：[global/README.md](global/README.md)（本次三节点单集群用第一部分，通用方案用第二部分）和 [workload/README.md](workload/README.md)。两份文档自包含可执行命令，本页不替代它们。
+> 部署执行文档：[global/README.md](global/README.md)（本次三节点单集群用第一部分，通用方案用第二部分）和 [workloadcluster/README.md](workloadcluster/README.md)。两份文档自包含可执行命令，本页不替代它们。
 
 第 1 部分是给客户看的环境要求，逐项确认；第 2 部分是部署流程，按阶段执行。
-[global/README.md](global/README.md) 与 [workload/README.md](workload/README.md) 是执行细节，本页是导读 + 环境满足性清单，每项注明出处小节和「谁负责」。
+[global/README.md](global/README.md) 与 [workloadcluster/README.md](workloadcluster/README.md) 是执行细节，本页是导读 + 环境满足性清单，每项注明出处小节和「谁负责」。
 
 「谁负责」含义：
 - **客户提供**：要客户开通/准备的，直接把该项转发给客户。
@@ -177,23 +177,23 @@
 ### 2.5 阶段 3：平台收尾（交付执行）
 
 1. **扩展包发布**：Agnostic 和 Aligned Extensions 的 Operator 通过 Violet 发布（[global/README.md 发布扩展](global/README.md#publish)）。
-2. **镜像登记**：为 `global` 的镜像（HCS-07）在 `global` 上登记 image ConfigMap（用 [workload/02-hcs-image-configmap.yaml.example](workload/02-hcs-image-configmap.yaml.example)，推断：原文要求每个 HCS 集群都需要）。
+2. **镜像登记**：为 `global` 的镜像（HCS-07）在 `global` 上登记 image ConfigMap（用 [global/02-hcs-image-configmap.yaml.example](global/02-hcs-image-configmap.yaml.example)，推断：原文要求每个 HCS 集群都需要）。
 3. （可选）MachineHealthCheck（[global/03](global/03-machinehealthcheck-control-plane.yaml)、[04](global/04-machinehealthcheck-worker.yaml)）、新增节点组（[global/05](global/05-new-worker-group.yaml)）。
 
 完成标志：扩展发布成功；image ConfigMap 的 `HCS-VM-TEMPLATE` 列含本集群镜像名。
 
 ### 2.6 阶段 4：workload 部署（交付执行）
 
-按 [workload/README.md](workload/README.md) 步骤 1-9：
+按 [workloadcluster/README.md](workloadcluster/README.md) 步骤 1-9：
 
-1. **凭据 Secret**：[workload/01-hcs-credential.env.example](workload/01-hcs-credential.env.example) → `hcs-credential.env` 填值 → `ac create secret generic … --from-env-file` → 删除 env 文件。
-2. **image ConfigMap**：为业务集群镜像（HCS-08）登记（[workload/02-hcs-image-configmap.yaml.example](workload/02-hcs-image-configmap.yaml.example)，IMG-01 ~ IMG-07）。
-3. **镜像仓库**：默认继承 `global` 仓库（检查 `public-registry-credential` 的 `registry` 键）；专用仓库则先传 payload，再按 [workload/03-registry-credential-secret.yaml.example](workload/03-registry-credential-secret.yaml.example) 创建 Secret（REG-05 ~ REG-08）。
-4. 把 [workload/04-install-config.yaml](workload/04-install-config.yaml) 复制为 `<install-dir>/install-config.yaml` 填值。
+1. **凭据 Secret**：[workloadcluster/01-hcs-credential.env.example](workloadcluster/01-hcs-credential.env.example) → `hcs-credential.env` 填值 → `ac create secret generic … --from-env-file` → 删除 env 文件。
+2. **image ConfigMap**：为业务集群镜像（HCS-08）登记（[workloadcluster/02-hcs-image-configmap.yaml.example](workloadcluster/02-hcs-image-configmap.yaml.example)，IMG-01 ~ IMG-07）。
+3. **镜像仓库**：默认继承 `global` 仓库（检查 `public-registry-credential` 的 `registry` 键）；专用仓库则先传 payload，再按 [workloadcluster/03-registry-credential-secret.yaml.example](workloadcluster/03-registry-credential-secret.yaml.example) 创建 Secret（REG-05 ~ REG-08）。
+4. 把 [workloadcluster/04-install-config.yaml](workloadcluster/04-install-config.yaml) 复制为 `<install-dir>/install-config.yaml` 填值。
 5. （可选）`ac adm alpha cluster manifests` 渲染检查。
 6. `ac adm alpha cluster create --dir <install-dir> --provider hcs`。
 7. 监控 4 个阶段全部完成。
-8. 按 workload/README 步骤 8 的验证命令逐条对照。
+8. 按 workloadcluster/README 步骤 8 的验证命令逐条对照。
 9. 保留安装目录（含自动生成的加密密钥的唯一副本）。
 
 完成标志：4 个阶段全部完成、验证命令全部符合预期、安装目录已保留。

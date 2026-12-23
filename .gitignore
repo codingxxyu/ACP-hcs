@@ -25,7 +25,5 @@ registry-credential.yaml
 install-config.yaml
 
 # 仅跟踪三节点 PoC 的两份测试输入
-!/global/poc-install/
-/global/poc-install/*
-!/global/poc-install/install-config.yaml
-!/global/poc-install/mirror-registry-auth.txt
+!/global/install-config.yaml
+!/global/mirror-registry-auth.txt

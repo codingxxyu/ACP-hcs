@@ -4,7 +4,7 @@
 
 `ac` 从一个 `install-config.yaml` 渲染 Cluster API 和 HCS 对象，应用到 `global` 集群，并报告创建阶段。所有对象位于 **`global` 集群**的 `cpaas-system`；机器由 `global` 上的 HCS Provider 创建和维护。不需要 bootstrap 节点。
 
-前置：`global` 集群已按 [global/README.md](../global/README.md) 部署并验证。
+**只部署业务集群** 时，已有的 Global 须可登录并通过下方前提检查。只需本目录中的模板和可用的 ac。先填第 2 节参数表，再执行第 3 节步骤 1–9。步骤 5–7 的 ac 操作在 Global 上执行。
 
 ## 文件
 
@@ -56,7 +56,7 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 
 `ac` 不会创建本页列出的任何 HCS 对象（VPC、子网、安全组及规则、镜像、flavor、凭据 Secret）。删除集群时这些对象也保留。每项的取值填入第 2 节「环境参数表」（括号中为行名）。
 
-- [ ] `global` 集群已按 [global/README.md](../global/README.md) 部署并验证。
+- [ ] 已有可登录的 Global 集群。
 - [ ] 运行 `ac` 的机器已以平台管理员登录：
 
   ```bash
@@ -82,7 +82,7 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 
 ### 1.2 HCS 侧通用条件
 
-- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。账号授权逐项核对[项目权限清单](../delivery-checklist.md)第 1 节。业务集群用另一个 HCS 账号时在 `hcs-credential.env` 中填另一组值；原文对是否与 `global` 共用账号没有要求。
+- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。按部署操作核对账号权限，包括创建、查询和删除 ECS、云服务器组、EVS 和 ELB，挂载与卸载磁盘，管理监听器与后端组，查询镜像、规格、可用区、VPC、子网及安全组。业务集群用另一个 HCS 账号时在 `hcs-credential.env` 中填另一组值；原文对是否与 `global` 共用账号没有要求。
 - [ ] **镜像已上传**：把 Alauda OS `qcow2` 上传到 HCS，记下上传时起的确切名称（HCS-08）。镜像架构与 flavor 一致；业务集群的镜像携带 `ac` 将安装的 Kubernetes 版本。
 - [ ] **flavor**：控制面和每个 worker 节点组的 ECS flavor，按 API 名称（HCS-10）。租户控制台可能看不到 API 值，向 HCS 管理员获取。
 - [ ] **可用区**（如需指定）：API 名称，确认可用；provider 拒绝 HCS 未返回的名称，不可用的可用区中 ECS 创建失败（HCS-12）。
@@ -95,7 +95,7 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 
 ### 1.3 网络连通性（业务集群相关）
 
-所有端口为 TCP，除非另有说明。`global` 安装期间的行已随 [global/README.md](../global/README.md) 完成，这里只列业务集群创建和运行需要的：
+所有端口为 TCP，除非另有说明。这里只列业务集群创建和运行需要的：
 
 | 源 | 目的 | 端口 | 用途 | 何时需要 |
 |---|---|---|---|---|
@@ -136,7 +136,6 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 - 「必改」行必须填写；「按需」行有默认值或可选，不填即用默认值或不启用。
 - 本表含密码和 AK/SK。填好的表不要提交到仓库，按项目要求另行保存；仓库中只保留空表。
 - 获取方式、约束见第 1 节；字段含义见 YAML 行注释和第 4 节改值说明。
-- `global` 集群的部署参数（EXE-01 ~ EXE-03、HCS-07/09/11/13/15、NET-01 ~ NET-12、CL-01 ~ CL-10/16、REG-01 ~ REG-03、GCP、GW）在 [global/README.md 环境参数表](../global/README.md#2-环境参数表部署前填写)。
 
 ### 执行环境
 
@@ -270,6 +269,15 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 
 命令中的 `<install-dir>`（EXE-04）、`<session-name>`（EXE-05）、`<credential-secret-name>`（CL-15）见第 2 节环境参数表。安装目录不要放在本仓库的工作区内，以免把密码和 kubeconfig 提交到 Git。
 
+将本目录复制到执行机的 `/root/ACP_HCS/workloadcluster`，或将下方 SRC 改为实际绝对路径。临时文件放在仓库外，每个集群使用独立的工作目录。重新登录终端后恢复 SRC 和工作目录。
+
+```bash
+umask 077
+SRC=/root/ACP_HCS/workloadcluster
+mkdir -p /root/workload-prep
+cd /root/workload-prep
+```
+
 ### 步骤 1. 在 global 上创建 HCS 凭据 Secret
 
 业务集群通过名称引用 `global` 集群 `cpaas-system` 中的凭据 Secret，自身不保存内联凭据。
@@ -279,7 +287,7 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 1. 从模板生成 env 文件（去掉注释行；`ac` 是否忽略 `--from-env-file` 中以 `#` 开头的行原文未说明，本仓库辅助命令）：
 
    ```bash
-   grep -v '^#' workload/01-hcs-credential.env.example > hcs-credential.env
+   grep -v '^#' "$SRC/01-hcs-credential.env.example" > hcs-credential.env
    ```
 
 2. 在编辑器中填入 HCS-01 ~ HCS-06，不要在 shell 提示符下输入（shell 会把 secret key 记进历史）。每行 `key=value`，不要加引号（`ac` 会把引号当作值的一部分）；值中可以含 `=`，只有每行第一个 `=` 分隔键和值。
@@ -310,7 +318,7 @@ ac -n cpaas-system get secret <credential-secret-name>
 
 模板见本仓库 [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example)（4.5.1 生成器输出的逐字内容）。操作为：
 
-1. 复制 `02-hcs-image-configmap.yaml.example` 为 `hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
+1. 执行 `cp -n "$SRC/02-hcs-image-configmap.yaml.example" hcs-image-configmap.yaml`，按文件头「使用前必改」清单填值（占位符 IMG-01 ~ IMG-07）。
 2. 先执行 `ac config use-cluster global`，再 `ac apply -f hcs-image-configmap.yaml`。每种架构一个 ConfigMap。
 3. 核对平台默认 Kubernetes 版本与镜像一致，并在 apply 后回读确认：
 
@@ -366,9 +374,9 @@ ac get secret public-registry-credential -n cpaas-system \
 
    ```bash
    I=<extract-dir>
-   cd "$I"
    (
      set -e
+     cd "$I"
      set +x
      read -rsp '仓库密码 > ' PASS
      echo
@@ -379,7 +387,7 @@ ac get secret public-registry-credential -n cpaas-system \
    ```
 
    核对专用仓库中已有本版产品镜像、版本控制器、安装制品及计划安装的扩展包，保留策略不会清理它们。缺包检查 plugins，拒绝推送检查项目路径和写权限。
-2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：复制为 `registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板要求如下。type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
+2. 按 [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) 创建 RegistryCredential Secret（名称 REG-05，地址 REG-06，认证 REG-07 / REG-08）：执行 `cp -n "$SRC/03-registry-credential-secret.yaml.example" registry-credential.yaml`，按文件头「使用前必改」清单填值，然后 `ac config use-cluster global`、`ac apply -f registry-credential.yaml`。模板要求如下。type `CloudCredential`；两个 label 都必填（`capi.cpaas.io/provider=registry-credential` 和 `cpaas.io/registry-credential-format=direct`，缺后者平台按旧加密格式解析）；`registry` 键只有 `host[:port]`（不带 scheme 和 `/v2/`）；`username`、`password` 同时设置或同时省略。
 3. 在步骤 4 中取消 `install-config.yaml` 的 `registrySecretRef` 注释块，`name` 填 REG-05，`namespace` 保持 `cpaas-system`。
 
 绑定覆盖平台在业务集群上安装和管理的组件（如 Kube-OVN 和下发的平台模块）；不覆盖 kubeadm 管理的镜像（kube-apiserver、kube-controller-manager、kube-scheduler、etcd、CoreDNS、kube-proxy，由 Alauda OS 镜像预置）、pause 镜像和业务负载镜像。
@@ -391,7 +399,7 @@ ac get secret public-registry-credential -n cpaas-system \
    ```bash
    umask 077
    mkdir -p <install-dir>
-   cp -n workload/04-install-config.yaml <install-dir>/install-config.yaml
+   cp -n "$SRC/04-install-config.yaml" <install-dir>/install-config.yaml
    chmod 600 <install-dir>/install-config.yaml
    ```
 

@@ -6,19 +6,20 @@
 
 用 `ac adm alpha global create` 在 Huawei Cloud Stack（HCS）上安装 Alauda Container Platform（ACP）4.5.1 的 `global` 集群。`ac` 在 HCS 上创建 ECS 实例和控制面 ELB，安装平台，再把集群从临时 bootstrap 集群交接给 `global` 自身。完成后 `global` 的 Cluster API 对象在它自己的 `cpaas-system` 中，由它自己的 HCS Provider 管理。
 
-业务集群（workload）的创建见 [workload/README.md](../workload/README.md)，本文完成后才能开始。
+**只部署 Global** 时复制本目录即可。已有三节点配置直接执行第一部分第 1–11 节。第二部分供其他拓扑和运维参考，不要再次执行创建命令。
 
 ## 文件
 
-编号即执行顺序。通用模板复制一份改完再用，模板本身不含真实值；`02-global-only.yaml` 是本次三节点专用模板，`poc-install/` 两个文件是本次 PoC 已填测试值的专用输入（含测试凭据），直接使用、不要修改。
+编号即执行顺序。通用模板复制一份改完再用，模板本身不含真实值；`02-global-only.yaml` 是本次三节点专用模板，`install-config.yaml` 和 `mirror-registry-auth.txt`是本次 PoC 已填测试值的专用输入（含测试凭据），直接使用、不要修改。
 
 | 文件 | 用途 | 时机 | 要填的值（行名） |
 |---|---|---|---|
 | [01-mirror-registry-auth.txt.example](01-mirror-registry-auth.txt.example) | mirror-registry 仓库凭据文件：只有两行，第 1 行用户名、第 2 行密码 | 前置条件 1.2，仅无外部镜像仓库（离线）时 | REG-02 / REG-03 |
 | [02-install-config.yaml](02-install-config.yaml) | 完整模板，复制到 bootstrap 节点的 `<install-dir>` 后填写 | 步骤 4 | 文件头「使用前必改」清单 → 参数表行名 |
 | [02-global-only.yaml](02-global-only.yaml) | 本次三节点 Global 专用模板（无独立 worker），已预填现场参数，凭据为占位符 | 第一部分，其他环境做同构部署时 | 仓库/平台密码、AK/SK、SSH 公钥 |
-| [poc-install/install-config.yaml](poc-install/install-config.yaml) | 本次 PoC 已填测试值的安装配置（含测试 AK/SK、仓库账号、平台密码、公钥） | 第一部分第 3 节，复制到安装目录使用 | 无（全部已填妥） |
-| [poc-install/mirror-registry-auth.txt](poc-install/mirror-registry-auth.txt) | 本次 PoC mirror-registry 测试凭据 | 第一部分第 5 节 | 无 |
+| [install-config.yaml](install-config.yaml) | 本次 PoC 已填测试值的安装配置（含测试 AK/SK、仓库账号、平台密码、公钥） | 第一部分第 3 节，复制到安装目录使用 | 无（全部已填妥） |
+| [mirror-registry-auth.txt](mirror-registry-auth.txt) | 本次 PoC mirror-registry 测试凭据 | 第一部分第 5 节 | 无 |
+| [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example) | 镜像登记模板 | 第一部分第 8 节 | IMG-01 至 IMG-07 |
 | [03-machinehealthcheck-control-plane.yaml](03-machinehealthcheck-control-plane.yaml) | 控制面 MachineHealthCheck，安装完成后需要自动修复不健康控制面节点时用 | 部署后运维 | GCP-17；`<cluster-name>` = `global` |
 | [04-machinehealthcheck-worker.yaml](04-machinehealthcheck-worker.yaml) | worker MachineHealthCheck，安装完成后用 | 部署后运维 | GW-17；`<cluster-name>` = `global` |
 | [05-new-worker-group.yaml](05-new-worker-group.yaml) | 新增 worker 节点组的四个对象，安装后需要独立地址、flavor 或可用区的 worker 时用 | 部署后运维 | GW-18 ~ GW-27 |
@@ -85,7 +86,7 @@
 
 ### 3. 准备安装包、安装副本与 SSH 密钥
 
-从 Customer Portal 的 Marketplace → Batch Download → Install 选择 4.5.1 和目标架构，取 Core、Common Aligned 和 Common Agnostic 三组包；OS 下载页取同版 qcow2（已上传 HCS，见第 2 节）。把项目放在 kind 的 /root/ACP_HCS，将 Core 的 tar 归档命名为 /root/packages/core.tar，Aligned 的 tgz 放在 /root/packages/aligned/，Agnostic 放在 /root/packages/agnostic/，另建 /root/packages/publish/ 供第 10 节使用。确认校验值与下载记录一致。
+从 Customer Portal 的 Marketplace → Batch Download → Install 选择 4.5.1 和目标架构，取 Core、Common Aligned 和 Common Agnostic 三组包；OS 下载页取同版 qcow2（已上传 HCS，见第 2 节）。把 global 目录放在 kind 的 /root/ACP_HCS/global，将 Core 的 tar 归档命名为 /root/packages/core.tar，Aligned 的 tgz 放在 /root/packages/aligned/，Agnostic 放在 /root/packages/agnostic/，另建 /root/packages/publish/ 供第 10 节使用。确认校验值与下载记录一致。
 
 登录 kind（内网 156.3.1.26 或 EIP 172.27.244.137），以 root 操作。首次安装用空目录；`cp -n` 不会覆盖已有文件，重试时保留原安装目录，不要静默复用旧副本。
 
@@ -94,14 +95,12 @@ umask 077
 D=/root/global-install
 mkdir -p "$D" /root/.ssh
 # 使用仓库中的 PoC 测试配置（Git 克隆已包含，含测试凭据）
-cp -n /root/ACP_HCS/global/poc-install/install-config.yaml "$D/install-config.yaml"
+cp -n /root/ACP_HCS/global/install-config.yaml "$D/install-config.yaml"
 chmod 600 "$D/install-config.yaml"
-# 已有密钥时跳过生成，查看实际使用的 .pub 文件
-test -f /root/.ssh/acp || ssh-keygen -t ed25519 -f /root/.ssh/acp
-cat /root/.ssh/acp.pub
+# 已填 SSH 公钥，确认运维人员持有对应私钥即可
 ```
 
-[PoC 配置](poc-install/install-config.yaml) 已填测试 AK/SK、仓库账号、平台密码和公钥，`projectID`、`region`、`externalGlobalDomain` 也已填妥并实测确认（2026-12-23，见第 2 节参数表），可直接使用，无需再编辑。其他环境请从 [空白凭据模板](02-global-only.yaml) 复制，在安装目录内替换以下字段中带尖括号的内容，保留单引号。值内的单引号写成两个单引号。
+[PoC 配置](install-config.yaml) 已填测试 AK/SK、仓库账号、平台密码和公钥，`projectID`、`region`、`externalGlobalDomain` 也已填妥并实测确认（2026-12-23，见第 2 节参数表），可直接使用，无需再编辑。其他环境请从 [空白凭据模板](02-global-only.yaml) 复制，在安装目录内替换以下字段中带尖括号的内容，保留单引号。值内的单引号写成两个单引号。
 
 | 字段 | 填写内容 |
 |---|---|
@@ -145,11 +144,11 @@ for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
 <a id="poc-upload"></a>
 ### 5. 安装 mirror-registry 并上传 payload
 
-本次 kind 兼作 mirror-registry，使用[仓库测试凭据](poc-install/mirror-registry-auth.txt)，跳过凭据模板复制和编辑。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。保留该主机和数据盘，安装后长期保留。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址；若节点无法信任该链，改用已受信的仓库后再安装。
+本次 kind 兼作 mirror-registry，使用[仓库测试凭据](mirror-registry-auth.txt)，跳过凭据模板复制和编辑。准备 500 GB 以上空间，将同架构 mirror-registry 包解压至 /root/mirror，确认 443 空闲。保留该主机和数据盘，安装后长期保留。使用私有 CA 时将签发链纳入上传机和节点信任，证书 SAN 应覆盖访问地址；若节点无法信任该链，改用已受信的仓库后再安装。
 
 ```bash
 cd /root/mirror
-install -m 600 /root/ACP_HCS/global/poc-install/mirror-registry-auth.txt /root/mirror/mirror-registry-auth.txt
+install -m 600 /root/ACP_HCS/global/mirror-registry-auth.txt /root/mirror/mirror-registry-auth.txt
 ./mirror-registry install --auth-file mirror-registry-auth.txt --data-dir /cpaas/registry --listen 443
 ```
 
@@ -232,12 +231,12 @@ ls "$D/manifests"
 
 确认 3 台机器 Running、3 个节点 Ready、地址与第 2 节上表一致、两个 provider（Cluster Bootstrap Provider、HCS Infrastructure Provider）已出现在 global 上、基础模块 Completed Healthy、仓库 Ready 且端点为 `156.3.1.26:443`，管理员可登录控制台。
 
-**登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](../workload/02-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
+**登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](02-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
 
 ```bash
 umask 077
 D=/root/global-install
-cp -n /root/ACP_HCS/workload/02-hcs-image-configmap.yaml.example "$D/image.yaml"
+cp -n /root/ACP_HCS/global/02-hcs-image-configmap.yaml.example "$D/image.yaml"
 vi "$D/image.yaml"
 ```
 
@@ -451,13 +450,13 @@ nc -vz iam-apigateway-proxy.<externalGlobalDomain> 443   # schema 为 http 时�
 | OS 变体 | Alauda OS M55（`m55`）、KO（`ko`）、KU（`ku`）均支持；变体代码是镜像名的一部分，如 `alaudaos-45.m55.<timestamp>-0` |
 | 镜像格式 | `qcow2` |
 | 版本匹配 | 基础设施 provider、Alauda OS 镜像、ACP 版本一致。ACP 4.5 对应 Kubernetes 1.36 |
-| 混合架构 | 同一集群可混合 x86_64 与 aarch64 节点池；此时每个 image ConfigMap 都必须设置 `architecture`（见 [workload/README.md](../workload/README.md) 步骤 2） |
+| 混合架构 | 同一集群可混合 x86_64 与 aarch64 节点池；此时每个 image ConfigMap 都必须设置 `architecture`（见第一部分第 8 节） |
 
 Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README「版本对照」。
 
 #### 1.5 HCS 侧条件
 
-- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。账号授权逐项核对[项目权限清单](../delivery-checklist.md)第 1 节。
+- [ ] **HCS API 凭据**（HCS-01 ~ HCS-06）：`accessKey`、`secretKey`（**My Settings** > **Access Keys**）；`projectID`（**My Settings** > **Resource Spaces** 中的资源空间 ID，不是显示名）；`region`（API 值，租户管理员在界面中查不到，向 HCS 管理员获取）；`externalGlobalDomain`（不带 scheme）；`schema`（`https` 默认，或 `http`）。按部署操作核对账号权限，包括创建、查询和删除 ECS、云服务器组、EVS 和 ELB，挂载与卸载磁盘，管理监听器与后端组，查询镜像、规格、可用区、VPC、子网及安全组。
 - [ ] **镜像已上传**：把 Alauda OS `qcow2` 上传到 HCS，记下上传时起的确切名称（HCS-07）。镜像架构与 flavor 一致；`global` 的镜像携带 Core Package 的 Kubernetes 版本。
 - [ ] **flavor**：控制面和每个 worker 节点组的 ECS flavor，按 API 名称（HCS-09）。租户控制台可能看不到 API 值，向 HCS 管理员获取。
 - [ ] **可用区**（如需指定）：API 名称，确认可用；provider 拒绝 HCS 未返回的名称，不可用的可用区中 ECS 创建失败（HCS-11）。
@@ -553,7 +552,6 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | HCS-13 | global 系统盘 | `sizeGiB` 必改，大于 0；`type` 按需 | `type: SSD`，`sizeGiB: <root-disk-gib>` | G: `provider.hcs.rootDisk.type`、`.sizeGiB` | |
 | HCS-15 | global 数据盘类型 | 数据盘和持久盘的 EVS 类型（按需） | `SSD`（默认）/ `SAS` / `SATA` | G: `provider.hcs.diskType` | |
 
-业务集群专用行（HCS-08 / HCS-10 / HCS-12 / HCS-14 / HCS-16）见 [workload/README.md](../workload/README.md#hcs-平台)。
 
 #### 网络
 
@@ -753,9 +751,7 @@ cd /root/ACP_HCS
 mkdir -p "$D/global" /root/.ssh
 cp -n global/02-install-config.yaml "$D/global/install-config.yaml"
 chmod 600 "$D/global/install-config.yaml"
-# 已有密钥时跳过生成，查看实际使用的 .pub 文件
-test -f /root/.ssh/acp || ssh-keygen -t ed25519 -f /root/.ssh/acp
-cat /root/.ssh/acp.pub
+# 已填 SSH 公钥，确认运维人员持有对应私钥即可
 ```
 
 #### 步骤 4. 复制并修改 install-config.yaml
@@ -975,7 +971,7 @@ tar -C /root -czf "/mnt/backup/acp-$(date +%Y%m%d-%H%M%S).tgz" acp-install
 
 在 OperatorHub 和插件列表核对约定的名称和版本。按交付范围另行安装所需组件。
 
-下一步：[创建业务集群](../workload/README.md)。
+仅部署 Global 到此完成。需要业务集群时再按业务集群手册操作。
 
 ### 4. install-config.yaml 改值说明
 
@@ -1294,7 +1290,7 @@ ac get machines.cluster.x-k8s.io -n cpaas-system -w
 
 #### 删除 global 集群
 
-先删除业务集群（[workload/README.md](../workload/README.md) 删除业务集群），再删除 `global`。`destroy` 使用 `global-credential` Secret 中的凭据删除 `global` 集群及其创建的 HCS 资源。
+若已创建业务集群，先按业务集群手册完成删除，再删除 `global`。`destroy` 使用 `global-credential` Secret 中的凭据删除 `global` 集群及其创建的 HCS 资源。
 
 开始前：
 

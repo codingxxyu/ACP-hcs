@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：workload/04-install-config.yaml
+# 文件：workloadcluster/04-install-config.yaml
 # 用途：在 HCS 上创建业务集群（workload cluster）的 install-config.yaml 完整模板（ACP 4.5.1）。
 # 来源：
 #   模板与 HCS 字段（行注释中的 (1)-(17) 为原文编号）：
@@ -15,14 +15,14 @@
 #
 # 放在哪里：任一已用平台管理员 ac login 的机器上，为该集群新建的 <install-dir>/install-config.yaml；
 #   ac 在旁边写 manifests/ 和 logs/ac.log。
-# 怎么用（原文命令，步骤见 workload/README.md）：
+# 怎么用（原文命令，步骤见 workloadcluster/README.md）：
 #   ac login https://<platform-address> --name <session-name>
 #   ac config use-cluster global
 #   ac adm alpha cluster create --dir <install-dir> --provider hcs
 #   ac adm alpha cluster status --cluster <cluster-name>
 #   （只渲染不应用：ac adm alpha cluster manifests，使用相同的 --dir 和 --provider；等待全部阶段：加 --wait）
 #
-# 使用前必改（右侧为 workload/README.md「环境参数表」中的行名）：
+# 使用前必改（右侧为 workloadcluster/README.md「环境参数表」中的行名）：
 #   <cluster-name>                             CL-11   业务集群名
 #   <ssh-public-key>                           CL-12   业务集群节点 SSH 公钥
 #   <image-name>                               HCS-08  业务集群镜像名
@@ -114,7 +114,7 @@ provider:
       sizeGiB: <root-disk-gib>
     # (7) [按需] HCS-16。默认 SSD。数据盘和持久盘的 EVS 类型。
     diskType: SSD
-    # (8) [按需] WCP-03。默认启用、soft-anti-affinity。规则同 global，见 workload/README.md「部署后运维 · 控制面高可用」。
+    # (8) [按需] WCP-03。默认启用、soft-anti-affinity。规则同 global，见 workloadcluster/README.md「部署后运维 · 控制面高可用」。
     # controlPlaneHA:
     #   enabled: true
     #   policy: soft-anti-affinity
@@ -222,7 +222,7 @@ computes:
         ip: <worker-2-ip>
         additionalIps: []
 
-# [必改] CL-15。引用 global 集群 cpaas-system 中的 HCS 凭据 Secret（创建方法见 workload/README.md 步骤 1）。
+# [必改] CL-15。引用 global 集群 cpaas-system 中的 HCS 凭据 Secret（创建方法见 workloadcluster/README.md 步骤 1）。
 #   需在运行 create 前创建；ac 不渲染也不删除它。namespace 只能是 cpaas-system。
 credentialRef:
   name: <credential-secret-name>
