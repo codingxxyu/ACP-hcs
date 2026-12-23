@@ -1,0 +1,83 @@
+# ACP 4.5.1 · 仅 Global，3 个控制面，无独立 worker。
+# 仅供 PoC，其他环境须更换所有凭据和公钥。替换所有尖括号占位符。
+global:
+  registry:
+    address: '156.3.1.26:443'
+    username: 'alauda'
+    password: 'AlaudaPoC@123'
+  platform:
+    address: 156.3.1.63
+    username: admin@cpaas.io
+    password: 'AlaudaPoC@123'
+    # 计划使用的额外入口。若不再使用此 EIP，改为 extraAddresses: [] 并删除下方列表项。
+    extraAddresses:
+      - 172.27.245.168
+
+cluster:
+  sshKeys:
+    - 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC1GuBYZD/GMeTBblDiRcw9bhqrXkT7NqoYQyqQzFnYWtHNW8qq7oY1qIwqGlds6c1R9cim78OeuXnF96T9BkdHPlrJ1NV3/I0sm1MaGHk4tHC2FRfPCeyP9xfE1Y3d8jYqoN1TpHQVuz6rR1gB+7L1Ecv2X0n03kx461vsucxY50Nmnknd71MGV1kGJN1guay2IHc0f9BrTaRNAPKKfrf5zNNcB550cKJMQrntDUYKRA9QvnjzyqmqgIZ/b1/Thd0X7ueApF5tkKnjp59qUeNs9LCt+9/Tk7996G9K0zUM/qpWpKAQ1DZV/UgzqCO7vQlxnNbdWv3PtEwQCh5QNcPhexm2YOVRO5YDjxP8TrLaZe25aaCTHVjK2AvKNTJSJGo+bCwch5fORAkVynf4IaIiWR7TUMVqJu3VPjSoaPX5t7lzeVnSf3rVqJHbCNVFRoFqjSWYXmPBDK9ciBVyKxZSg5wIxsqUC3lg/NdXTFVSioflyjW5vcrBmOHGpxojk5k= root@ecs-19b2'
+  ntpServers: []
+  network:
+    podCIDR: 100.100.10.0/24
+    serviceCIDR: 100.100.20.0/24
+    kubeOVN:
+      joinCIDR: 100.64.0.0/16
+
+provider:
+  hcs:
+    credential:
+      accessKey: 'HPUASFXAJC5NHVPYQDL1'
+      secretKey: 'Izx6GLymKt2sY7brdNAKSWDG9bewEsiEYytqKQlN'
+      projectID: '954be3ca2ea042d9af26f4d46c4e56a7'
+      # 2026-12-23 已实测确认：IAM 及 ecs/evs/vpc.sa-fb-1.fincloud.com 的 443 均通。
+      region: 'sa-fb-1'
+      externalGlobalDomain: 'fincloud.com'
+      schema: https
+    # 按 IMS 截图预填，确认镜像已可用且名称完全一致。
+    imageName: alaudaos-4.5.1-x86
+    # 控制面规格和可用区暂参考 bootstrap（kind），部署前确认。
+    flavorName: s2.16u32g.cce.x86
+    availabilityZone: X86_AZ
+    network:
+      vpcName: vpc-uob-ai-coding
+      securityGroupName: default
+      subnetName: subnet-ee80
+    # L4 和 L7 共需另外 4 个空闲地址，默认使用上面的主子网。
+    elb:
+      vipAddress: 156.3.1.63
+      l4:
+        ips: [156.3.1.64, 156.3.1.65]
+      l7:
+        ips: [156.3.1.66, 156.3.1.67]
+    rootDisk:
+      type: SSD
+      sizeGiB: 100
+    diskType: SSD
+
+controlPlane:
+  replicas: 3
+  deployMode: normal
+  network:
+    additions: []
+  disks:
+    ephemeral:
+      - name: var-lib-containerd
+        sizeGiB: 100
+      - name: var-lib-kubelet
+        sizeGiB: 100
+      - name: var-lib-etcd
+        sizeGiB: 20
+    persistent:
+      - name: var-cpaas
+        sizeGiB: 100
+    rawDisks: []
+  hosts:
+    - hostname: global-cp-0
+      ip: 156.3.1.60
+      additionalIps: []
+    - hostname: global-cp-1
+      ip: 156.3.1.61
+      additionalIps: []
+    - hostname: global-cp-2
+      ip: 156.3.1.62
+      additionalIps: []

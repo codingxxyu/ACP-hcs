@@ -1,5 +1,7 @@
 # ACP 4.5.1 on Huawei Cloud Stack 部署仓库
 
+> **本次只建三节点 Global**，使用[单集群操作步骤](global/global-only.md)和[专用 YAML](global/02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
+
 **首次交付从 [现场部署手册](deploy.md) 开始。** 按顺序准备 HCS 和安装包，按手册复制并修改两份 install-config.yaml、业务集群 HCS 凭据文件和镜像 ConfigMap，再分阶段执行安装与验收。部署过程无需访问产品文档站。
 
 标准路径采用同项目、同 VPC、共享外部镜像仓库、每集群 3 控制面 + 3 worker。特殊拓扑按下方分册手工填写，任选一条路径，避免重复创建资源。

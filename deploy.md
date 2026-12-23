@@ -1,5 +1,7 @@
 # ACP 4.5.1 在 HCS 上的现场部署手册
 
+> **本次只建三节点 Global**，使用[单集群操作步骤](global/global-only.md)和[专用 YAML](global/02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
+
 按编号在同一个 root Bash 会话中分段执行。每段检查通过再继续。直接编辑模板的副本，保留仓库原件。安装包、客户账号、网络和实际 IP 需现场提供。安装命令属于 Technology Preview。
 
 **适用范围** 两套集群共用 HCS 项目、VPC、账号、Alauda OS 镜像、SSH 公钥和有认证的外部仓库。每套 3 控制面 + 3 worker、单网卡、SSD，IAM 用 HTTPS，使用平台生成的自签证书和镜像时间源。若需企业证书、独立项目、专用仓库、多网卡或不同节点数，改走 [Global 手工部署](global/README.md) 和 [业务集群手工部署](workload/README.md)。不要把整个目录交给 ac apply。

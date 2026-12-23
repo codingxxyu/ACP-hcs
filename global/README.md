@@ -1,5 +1,7 @@
 # global 集群部署（HCS）
 
+> **本次只建三节点 Global**，使用[单集群操作步骤](global-only.md)和[专用 YAML](02-global-only.yaml)。下方通用方案的 worker 和业务集群步骤跳过。
+
 > **Technology Preview**：`ac adm alpha global create` 属于 `ac adm alpha` 命令，Release Notes 标注为 Technology Preview。项目立项和合同中需要说明。
 
 用 `ac adm alpha global create` 在 Huawei Cloud Stack（HCS）上安装 Alauda Container Platform（ACP）4.5.1 的 `global` 集群。`ac` 在 HCS 上创建 ECS 实例和控制面 ELB，安装平台，再把集群从临时 bootstrap 集群交接给 `global` 自身。完成后 `global` 的 Cluster API 对象在它自己的 `cpaas-system` 中，由它自己的 HCS Provider 管理。
