@@ -23,7 +23,3 @@ kubeconfig
 mirror-registry-auth.txt
 registry-credential.yaml
 install-config.yaml
-
-# 仅跟踪三节点 PoC 的两份测试输入
-!/global/install-config.yaml
-!/global/mirror-registry-auth.txt

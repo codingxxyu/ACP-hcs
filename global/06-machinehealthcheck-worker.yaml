@@ -1,5 +1,5 @@
 # ==============================================================================
-# 文件：global/04-machinehealthcheck-worker.yaml
+# 文件：global/06-machinehealthcheck-worker.yaml
 # 用途：worker 节点（集群所有 MachineDeployment 的 Machine）的 MachineHealthCheck。节点 Ready 条件为 Unknown 或 False
 #       持续超过 timeout 后，Cluster API 修复该 Machine（默认创建新 Machine 替换）。
 # 来源：Configure a MachineHealthCheck 的 "Configure a MachineHealthCheck For a MachineDeployment" 代码块（逐字）

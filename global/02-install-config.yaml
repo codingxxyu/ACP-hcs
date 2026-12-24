@@ -1,185 +1,65 @@
-# ==============================================================================
-# 文件：global/02-install-config.yaml
-# 用途：在 HCS 上安装 global 集群的 install-config.yaml 完整模板（ACP 4.5.1）。
-# 来源：
-#   模板与 HCS 字段（行注释中的 (1)-(18) 为原文编号）：
-#     https://docs.alauda.io/container_platform/4.5/install/alauda_os/huawei-cloud-stack/create_cluster.html#install-config
-#   通用字段（global / cluster / replicas / deployMode / computes[].name）：
-#     https://docs.alauda.io/container_platform/4.5/install/alauda_os/reference.html#install-config
-#   磁盘、主机名、可用区、可选拓扑：
-#     https://docs.alauda.io/container_platform/4.5/workload_clusters/alauda_os/huawei-cloud-stack/reference/install-config-parameters.html
-# retrieved：2026-12-04（acp-docs@release-4.5 593f4f9）；2026-12-22 按 4.5.1 核对。
-#   4.5.1 模板字段结构与 4.5 一致；相对 4.5.0 仅更新 Kubernetes/containerd/etcd 版本
-#   （v1.36.4-acp.4 / 2.2.10-9 / v3.6.13-acp.6），见顶层 README「版本对照」。
-# 与原文的差异：删除了文档站标记 "# [!code callout]"；中文注释为本仓库新增；
-#   原文中被注释掉的 YAML（如 "# availabilityZone: <az>"）保持原样。
-#
-# 放在哪里：bootstrap 节点（必须在 global 集群所在 VPC 内）的 <install-dir>/install-config.yaml
-#   （原文示例 <install-dir> 为 /root/global-install）。ac 不创建该目录和文件。
-# 怎么用（原文命令，步骤见 global/reference.md）：
-#   chmod 600 <install-dir>/install-config.yaml
-#   <extract-dir>/res/<arch>/ac adm alpha global manifests \
-#     --dir <install-dir> --provider <baremetal|dcs|vsphere|hcs>      # 可选，只渲染；HCS 取 hcs
-#   <extract-dir>/res/<arch>/ac adm alpha global create --dir <install-dir> --provider hcs
-#   <extract-dir>/res/<arch>/ac adm alpha global status                # 另开终端看进度
-#
-# 使用前必改（右侧为 global/reference.md「环境参数表」中的行名）：
-#   <host>:<port>                              REG-01  外部镜像仓库地址
-#   <user> / <password>（registry 下）         REG-02 / REG-03  仓库账号（匿名时删除这两行）
-#   <platform-domain-or-ip>                    CL-01   平台访问地址
-#   <password>（platform 下）                  CL-03   平台管理员密码
-#   <console-cert-file> / <console-key-file>   CL-05 / CL-06  平台证书与私钥（用自签名时删除整个 cert 字段）
-#   <ssh-public-key>                           CL-09   global 节点 SSH 公钥
-#   <access-key> <secret-key> <project-id> <region> <domain>   HCS-01 ~ HCS-05  HCS API 凭据
-#   <image-name>                               HCS-07  global 镜像名
-#   <flavor-name>（provider.hcs 下）           HCS-09  global 默认 flavor
-#   <root-disk-gib>（provider.hcs 下）         HCS-13  global 系统盘大小
-#   <vpc-name> <security-group> <primary-subnet>   NET-01 / NET-02 / NET-03
-#   <control-plane-vip>                        NET-04  global 控制面 VIP
-#   <l4-ip-1> <l4-ip-2>                        NET-06  ELB L4 地址
-#   <l7-ip-1> <l7-ip-2>                        NET-08  ELB L7 地址
-#   <cp-0/1/2-hostname> <cp-0/1/2-ip>          GCP-13 ~ GCP-15  控制面节点
-#   <worker-0/1/2-hostname> <worker-0/1/2-ip>  GW-13 ~ GW-15  worker 节点
-#   取消注释可选块时还有：
-#     <console-pkcs12-file> CL-07；<password>（pkcs12）CL-08；<az> HCS-11 / GCP-05 / GW-05；
-#     <vip-subnet-name> NET-05；<subnet-name> NET-07（elb.l4）/ NET-09（elb.l7）/ GCP-06 / GW-06；
-#     <additional-subnet> GCP-12 / GW-12；<flavor-name>（节点组）GCP-04 / GW-04；<root-disk-gib>（节点组）GCP-07 / GW-07
-#
-# 标记：[必改] 环境相关、必须替换；[按需] 可选或有默认值，按规划决定；无标记的行不需要改。
-# 注意（原文）：
-#   - 未知或拼错的字段会让 ac 在做任何变更前报错，错误给出字段路径。
-#   - 镜像、flavor、可用区、VPC、子网、安全组按 HCS API 名称填写；凭据或名称错误会让安装停在第 4 阶段。
-#   - HCSCluster 创建后，create 不再修改其子网列表；之后在本文件中新增或修改的子网不生效。
-#   - 安装完成后修改集群：改集群中的对象，不要改本文件后重跑 create。
-#   - 通用结构（reference.html#install-config）有 cluster.encryptionProviderConfig，HCS 的 global 模板没有这一行；
-#     不写时由 ac 生成密钥。
-# ==============================================================================
-
+# ACP 4.5.1 · 仅 Global，3 个控制面，无独立 worker。
+# 仅供 PoC，其他环境须更换所有凭据和公钥。现场改值见 README 第 2 节。
 global:
-  # global.registry（必填）：安装用的外部镜像仓库。
   registry:
-    # [必改] REG-01。<host>[:<port>]，不带 scheme 和 /v2/；<host> 为域名或 IPv4，仓库用 IPv6 时用域名。
-    address: <host>:<port>
-    # [必改] REG-02。默认匿名。与 password 同时设置，或两者都删除（匿名访问）；不能只设一个。
-    username: <user>
-    # [必改] REG-03。username 的密码。
-    password: <password>
-  # global.platform（必填）：平台访问地址、管理员、额外地址和证书。
+    address: '156.3.1.26:443'
+    username: 'alauda'
+    password: 'AlaudaPoC@123'
   platform:
-    # [必改] CL-01。平台访问地址：域名或 IP，不带 scheme 和端口。
-    address: <platform-domain-or-ip>
-    # [按需] CL-02。默认 admin@cpaas.io。平台管理员，小写。
+    address: 156.3.1.63
     username: admin@cpaas.io
-    # [必改] CL-03。8-32 个字符，含字母、数字和 !#$%&()*+=?@^_~- 中的符号；以 YAML 特殊字符（如 ! * &）开头时加引号。
-    password: <password>
-    # [按需] CL-04。默认 []。控制台的其他地址，不带端口。ac 不会自动加入控制面 VIP，要用 VIP 打开控制台需列在这里。
-    extraAddresses: []
-    # [必改] CL-05 / CL-06。默认自签名证书：用自签名时删除整个 cert 字段。
-    #   PEM：certificateFile + privateKeyFile；或 PKCS#12：pkcs12CertificateFile + pkcs12Password（CL-07 / CL-08，
-    #   一个证书和它的私钥，含 CA 链的包会被拒绝）。文件放在 bootstrap 节点，用绝对路径。
-    #   证书覆盖 address 及 extraAddresses 中的域名，密钥为 RSA 或 ECDSA。
-    cert:
-      certificateFile: <console-cert-file>
-      privateKeyFile: <console-key-file>
-      # pkcs12CertificateFile: <console-pkcs12-file>
-      # pkcs12Password: <password>
+    password: 'AlaudaPoC@123'
+    # 计划使用的额外入口。若不再使用此 EIP，改为 extraAddresses: [] 并删除下方列表项。
+    extraAddresses:
+      - 172.27.245.168
 
 cluster:
-  # [必改] CL-09。所有节点 boot 用户的 SSH 公钥，用于登录节点。
   sshKeys:
-    - <ssh-public-key>
-  # [按需] CL-10。默认 []。写入 chronyd 配置，优先于镜像中的时间源；为空时用镜像的时间配置。
+    - 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC1GuBYZD/GMeTBblDiRcw9bhqrXkT7NqoYQyqQzFnYWtHNW8qq7oY1qIwqGlds6c1R9cim78OeuXnF96T9BkdHPlrJ1NV3/I0sm1MaGHk4tHC2FRfPCeyP9xfE1Y3d8jYqoN1TpHQVuz6rR1gB+7L1Ecv2X0n03kx461vsucxY50Nmnknd71MGV1kGJN1guay2IHc0f9BrTaRNAPKKfrf5zNNcB550cKJMQrntDUYKRA9QvnjzyqmqgIZ/b1/Thd0X7ueApF5tkKnjp59qUeNs9LCt+9/Tk7996G9K0zUM/qpWpKAQ1DZV/UgzqCO7vQlxnNbdWv3PtEwQCh5QNcPhexm2YOVRO5YDjxP8TrLaZe25aaCTHVjK2AvKNTJSJGo+bCwch5fORAkVynf4IaIiWR7TUMVqJu3VPjSoaPX5t7lzeVnSf3rVqJHbCNVFRoFqjSWYXmPBDK9ciBVyKxZSg5wIxsqUC3lg/NdXTFVSioflyjW5vcrBmOHGpxojk5k= root@ecs-19b2'
   ntpServers: []
-  # 保留 network 以使用项目预设。不允许 loadBalancer（Cluster Endpoint 是 provider.hcs.elb 下的 ELB，写了会被拒绝），三个 CIDR 有默认值。
   network:
-    # [按需] NET-10。项目预设 100.100.10.0/24。不能与 Service CIDR、join CIDR 重叠。
     podCIDR: 100.100.10.0/24
-    # [按需] NET-11。项目预设 100.100.20.0/24。不能与 Pod CIDR、join CIDR 重叠。
     serviceCIDR: 100.100.20.0/24
     kubeOVN:
-      # [按需] NET-12。项目预设 100.64.0.0/16。Kube-OVN join CIDR，不能与 Pod CIDR、Service CIDR 重叠。
       joinCIDR: 100.64.0.0/16
 
 provider:
   hcs:
-    # (1) [必改] HCS-01 ~ HCS-06。内联 HCS API 凭据，渲染为 global-credential Secret；credentialRef 会被拒绝。
-    #     accessKey / secretKey：My Settings > Access Keys；projectID：My Settings > Resource Spaces 中的资源空间 ID（不是显示名）；
-    #     region：region 的 API 值，向 HCS 管理员获取；externalGlobalDomain：HCS 外部域名，不带 scheme；
-    #     schema [按需]：https（默认）或 http。
-    #     ac 先检查 IAM 端点 <schema>://iam-apigateway-proxy.<externalGlobalDomain>，失败则不做任何变更。
     credential:
-      accessKey: <access-key>
-      secretKey: <secret-key>
-      projectID: <project-id>
-      region: <region>
-      externalGlobalDomain: <domain>
+      accessKey: 'HPUASFXAJC5NHVPYQDL1'
+      secretKey: 'Izx6GLymKt2sY7brdNAKSWDG9bewEsiEYytqKQlN'
+      projectID: '954be3ca2ea042d9af26f4d46c4e56a7'
+      # 2026-12-23 已实测确认：IAM 及 ecs/evs/vpc.sa-fb-1.fincloud.com 的 443 均通。
+      region: 'sa-fb-1'
+      externalGlobalDomain: 'fincloud.com'
       schema: https
-    # (2) [必改] HCS-07。已上传到 HCS 的 Alauda OS 镜像名，所有节点由它创建；其 Alauda OS 版本与 ACP 版本匹配。
-    imageName: <image-name>
-    # (3) [必改] HCS-09。默认 ECS flavor（API 名称）。除非每个节点组都设置了 hcs.flavorName，否则必填。
-    #     flavor 决定 CPU 和内存，节点组上的 cpuCore、memoryGiB 会被拒绝。
-    flavorName: <flavor-name>
-    # (4) [按需] HCS-11。默认为 HCS 报告的第一个可用区；节点组可覆盖。provider 拒绝 HCS 未返回的名称。
-    # availabilityZone: <az>
-    # (5) [必改] NET-01 / NET-02 / NET-03。vpcName、securityGroupName 作用于所有节点，节点组不能修改；
-    #     subnetName 是主网卡默认子网，节点组可覆盖。文件中出现的每个子网都必须在该 VPC 中。
+    # 按 IMS 截图预填，确认镜像已可用且名称完全一致。
+    imageName: alaudaos-4.5.1-x86
+    # 控制面规格和可用区暂参考 bootstrap（kind），部署前确认。
+    flavorName: s2.16u32g.cce.x86
+    availabilityZone: X86_AZ
     network:
-      vpcName: <vpc-name>
-      securityGroupName: <security-group>
-      subnetName: <primary-subnet>
-    # (6) [必改] 控制面 ELB，由 provider 创建。
-    #     vipAddress：NET-04，VIP 子网内的 IPv4。vipSubnetName [按需]：NET-05，默认 network.subnetName。
-    #     l4.ips：NET-06；l7.ips：NET-08；各恰好 2 个互不相同的 IPv4。
-    #     l4.subnetName / l7.subnetName [按需]：NET-07 / NET-09，默认 network.subnetName。
+      vpcName: vpc-uob-ai-coding
+      securityGroupName: default
+      subnetName: subnet-ee80
+    # L4 和 L7 共需另外 4 个空闲地址，默认使用上面的主子网。
     elb:
-      vipAddress: <control-plane-vip>
-      # vipSubnetName: <vip-subnet-name>
+      vipAddress: 156.3.1.63
       l4:
-        # subnetName: <subnet-name>
-        ips: [<l4-ip-1>, <l4-ip-2>]
+        ips: [156.3.1.64, 156.3.1.65]
       l7:
-        # subnetName: <subnet-name>
-        ips: [<l7-ip-1>, <l7-ip-2>]
-    # (7) [必改] HCS-13。所有节点的系统盘；除非每个节点组都设置 hcs.rootDisk，否则必填。
-    #     type [按需]：SSD（默认）、SAS 或 SATA；sizeGiB：必填，大于 0。
+        ips: [156.3.1.66, 156.3.1.67]
     rootDisk:
       type: SSD
-      sizeGiB: <root-disk-gib>
-    # (8) [按需] HCS-15。默认 SSD。数据盘和持久盘的 EVS 类型：SSD、SAS 或 SATA；disks.hcs.type 可为单个节点组覆盖。
+      sizeGiB: 100
     diskType: SSD
-    # (9) [按需] GCP-03。默认启用、soft-anti-affinity：控制面实例的 server group 策略。
-    #     enabled：false 时由 HCS 自由放置。policy：soft-anti-affinity（尽力而为）或 anti-affinity（强制，容量不足时 ECS 创建失败）。
-    #     只作用于控制面，只在一个可用区内跨物理主机分散。
-    # controlPlaneHA:
-    #   enabled: true
-    #   policy: soft-anti-affinity
 
 controlPlane:
-  # [按需] GCP-01。1，或 3 及以上的奇数（堆叠 etcd 要求）。单节点仅用于测试，且不能升级。
   replicas: 3
-  # [按需] GCP-02。默认 normal。base 把该组专用于平台（打标签 node-role.kubernetes.io/cpaas-system: "true"，
-  #   加污点 node-role.kubernetes.io/control-plane:NoSchedule 和 node-role.kubernetes.io/cpaas-system:NoSchedule）。
-  #   任一节点组用 base 时整个平台以 base 模式安装，base 组合计至少 1 个副本。
   deployMode: normal
-  # (10) [按需] GCP-04 ~ GCP-07。为本组覆盖 provider.hcs 的 flavorName、availabilityZone、rootDisk 和 network.subnetName。
-  #      取消注释后只保留不同的字段；组内 rootDisk 整体替换 provider.hcs.rootDisk，需同时写 type 和 sizeGiB。
-  # hcs:
-  #   flavorName: <flavor-name>
-  #   availabilityZone: <az>
-  #   subnetName: <subnet-name>
-  #   rootDisk:
-  #     type: SSD
-  #     sizeGiB: <root-disk-gib>
-  # (11) [按需] GCP-12。默认无附加网卡。只接受 additions，按顺序对应 hosts[].additionalIps；用下方注释块。
-  #      gateway、dns、mask 会被拒绝（由子网提供）。
   network:
     additions: []
-    # additions:
-    # (12) subnetName：附加网卡的子网，默认节点组的子网。
-    #   - hcs:
-    #       subnetName: <additional-subnet>
   disks:
-    # (13) [按需] GCP-08。var-lib-containerd、var-lib-kubelet、var-lib-etcd，随实例重建为空盘。保留名称，只改 sizeGiB。
     ephemeral:
       - name: var-lib-containerd
         sizeGiB: 100
@@ -187,81 +67,69 @@ controlPlane:
         sizeGiB: 100
       - name: var-lib-etcd
         sizeGiB: 20
-    # (14) [按需] GCP-09。var-cpaas（/var/cpaas），实例替换时保留。保留名称，只改 sizeGiB（新建 EVS 时 10-32768）。
     persistent:
       - name: var-cpaas
         sizeGiB: 100
-    # (15) [按需] GCP-10。默认 []。给 TopoLVM 用的裸块卷：name 自定，sizeGiB 取 10-32768；用下方注释块。
-    #      其他磁盘名会被拒绝。raw 盘不格式化、不挂载，实例替换时重新挂到新实例。
     rawDisks: []
-    # rawDisks:
-    #   - name: data-001
-    #     sizeGiB: 50
-    # (16) [按需] GCP-11。默认 provider.hcs.diskType。为本组覆盖磁盘类型。
-    # hcs:
-    #   type: SSD
-  # (17) [必改] GCP-13 ~ GCP-15。每节点一项，至少 replicas 项。hostname：集群内唯一的 DNS-1123 subdomain；
-  #      ip：主网卡 IPv4；additionalIps [按需] GCP-16：每个 network.additions 条目一个 IPv4，按顺序。
   hosts:
-    - hostname: <cp-0-hostname>
-      ip: <cp-0-ip>
+    - hostname: global-cp-0
+      ip: 156.3.1.60
       additionalIps: []
-    - hostname: <cp-1-hostname>
-      ip: <cp-1-ip>
+    - hostname: global-cp-1
+      ip: 156.3.1.61
       additionalIps: []
-    - hostname: <cp-2-hostname>
-      ip: <cp-2-ip>
+    - hostname: global-cp-2
+      ip: 156.3.1.62
       additionalIps: []
 
-# computes[]：worker 节点组，每组一项；省略时平台只运行在控制面节点上。controlPlane 的字段规则同样适用，
-# 只有 disks.ephemeral 不同（见 (18)）。
-computes:
-  # [按需] GW-01。DNS-1123 label，组间唯一；control-plane 为保留名。渲染出的对象名为 global-<name>。
-  - name: worker
-    # [按需] GW-02。默认 0，不能为负。
-    replicas: 3
-    # [按需] GW-03。base 时打标签 node-role.kubernetes.io/cpaas-system: "true"，加污点 node-role.kubernetes.io/cpaas-system:NoSchedule。
-    deployMode: normal
-    # [按需] GW-04 ~ GW-07。节点组覆盖，规则同 controlPlane 的 (10)。
-    # hcs:
-    #   flavorName: <flavor-name>
-    #   availabilityZone: <az>
-    #   subnetName: <subnet-name>
-    #   rootDisk:
-    #     type: SSD
-    #     sizeGiB: <root-disk-gib>
-    # [按需] GW-12。附加网卡，规则同 controlPlane 的 (11)(12)。
-    network:
-      additions: []
-      # additions:
-      #   - hcs:
-      #       subnetName: <additional-subnet>
-    disks:
-      # (18) [按需] GW-08。worker 组没有 var-lib-etcd。保留 var-lib-containerd、var-lib-kubelet，只改 sizeGiB。
-      ephemeral:
-        - name: var-lib-containerd
-          sizeGiB: 100
-        - name: var-lib-kubelet
-          sizeGiB: 100
-      # [按需] GW-09。var-cpaas，只改 sizeGiB。
-      persistent:
-        - name: var-cpaas
-          sizeGiB: 100
-      # [按需] GW-10 / GW-11。raw 盘与磁盘类型覆盖，规则同 controlPlane 的 (15)(16)。
-      rawDisks: []
-      # rawDisks:
-      #   - name: data-001
-      #     sizeGiB: 50
-      # hcs:
-      #   type: SSD
-    # [必改] GW-13 ~ GW-15。至少 replicas 项；主机名、IP 不能与其他节点组重复。additionalIps [按需] GW-16。
-    hosts:
-      - hostname: <worker-0-hostname>
-        ip: <worker-0-ip>
-        additionalIps: []
-      - hostname: <worker-1-hostname>
-        ip: <worker-1-ip>
-        additionalIps: []
-      - hostname: <worker-2-hostname>
-        ip: <worker-2-ip>
-        additionalIps: []
+# 可选：仅在新建带独立 Worker 的 Global 时启用下段，去掉每行最外层注释并填写参数。
+# computes:
+#   # [按需] GW-01。DNS-1123 label，组间唯一；control-plane 为保留名。渲染出的对象名为 global-<name>。
+#   - name: worker
+#     # [按需] GW-02。默认 0，不能为负。
+#     replicas: 3
+#     # [按需] GW-03。base 时打标签 node-role.kubernetes.io/cpaas-system: "true"，加污点 node-role.kubernetes.io/cpaas-system:NoSchedule。
+#     deployMode: normal
+#     # [按需] GW-04 ~ GW-07。节点组覆盖，规则同 controlPlane 的 (10)。
+#     # hcs:
+#     #   flavorName: <flavor-name>
+#     #   availabilityZone: <az>
+#     #   subnetName: <subnet-name>
+#     #   rootDisk:
+#     #     type: SSD
+#     #     sizeGiB: <root-disk-gib>
+#     # [按需] GW-12。附加网卡，规则同 controlPlane 的 (11)(12)。
+#     network:
+#       additions: []
+#       # additions:
+#       #   - hcs:
+#       #       subnetName: <additional-subnet>
+#     disks:
+#       # (18) [按需] GW-08。worker 组没有 var-lib-etcd。保留 var-lib-containerd、var-lib-kubelet，只改 sizeGiB。
+#       ephemeral:
+#         - name: var-lib-containerd
+#           sizeGiB: 100
+#         - name: var-lib-kubelet
+#           sizeGiB: 100
+#       # [按需] GW-09。var-cpaas，只改 sizeGiB。
+#       persistent:
+#         - name: var-cpaas
+#           sizeGiB: 100
+#       # [按需] GW-10 / GW-11。raw 盘与磁盘类型覆盖，规则同 controlPlane 的 (15)(16)。
+#       rawDisks: []
+#       # rawDisks:
+#       #   - name: data-001
+#       #     sizeGiB: 50
+#       # hcs:
+#       #   type: SSD
+#     # [必改] GW-13 ~ GW-15。至少 replicas 项；主机名、IP 不能与其他节点组重复。additionalIps [按需] GW-16。
+#     hosts:
+#       - hostname: <worker-0-hostname>
+#         ip: <worker-0-ip>
+#         additionalIps: []
+#       - hostname: <worker-1-hostname>
+#         ip: <worker-1-ip>
+#         additionalIps: []
+#       - hostname: <worker-2-hostname>
+#         ip: <worker-2-ip>
+#         additionalIps: []

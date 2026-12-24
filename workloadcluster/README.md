@@ -2,6 +2,16 @@
 
 仅在需要新增业务集群时执行。已有 Global 负责创建和管理业务集群，无需再装 bootstrap。以下按共享 Global 仓库、3 个控制面和 3 个 Worker 部署。专用仓库、多网卡、扩容或删除参阅[配置与运维参考](reference.md)。
 
+| 文件 | 使用步骤 | 按项目修改 |
+|---|---|---|
+| [01-hcs-credential.env.example](01-hcs-credential.env.example) | 第 2 节，复用 Secret 时跳过 | AK/SK、项目 ID、区域、根域名和协议 |
+| [02-hcs-image-configmap.yaml.example](02-hcs-image-configmap.yaml.example) | 第 3 节，已登记时跳过 | IMS 名称、架构和版本 |
+| [03-registry-credential-secret.yaml.example](03-registry-credential-secret.yaml.example) | 仅专用仓库，在第 4 节前创建 | Secret 名、仓库地址及认证信息。共享仓库跳过 |
+| [04-install-config.yaml](04-install-config.yaml) | 第 4 节，创建业务集群 | 集群名、Secret 引用、网段、节点和 ELB，详见第 4 节 |
+| [05-machinehealthcheck-control-plane.yaml](05-machinehealthcheck-control-plane.yaml) | 按需启用控制面健康检查 | 集群名、检查名称和超时 |
+| [06-machinehealthcheck-worker.yaml](06-machinehealthcheck-worker.yaml) | 按需启用 Worker 健康检查 | 集群名、检查名称和节点组 |
+| [07-new-worker-group.yaml](07-new-worker-group.yaml) | 按需扩容 | 节点组、规格、网络和磁盘 |
+
 ## 1. 确认具备创建条件
 
 - 从管理机登录平台，确认 ac 可用、Global 已验收，能看到 Cluster Bootstrap 和 HCS 两个 Provider。
@@ -25,7 +35,7 @@ ac -n cpaas-system get secret public-registry-credential -o jsonpath='{.data.reg
 echo
 ```
 
-记下平台默认 Kubernetes 版本和仓库地址。IMS 镜像必须携带相同的 Kubernetes 版本。使用专用仓库时，先完成[专用仓库准备](reference.md#步骤-3-确认镜像仓库)，创建后不能切换绑定。
+记下平台默认 Kubernetes 版本和仓库地址。IMS 镜像必须携带相同的 Kubernetes 版本。使用专用仓库时，在第 3 节后完成[专用仓库准备](reference.md#步骤-3-确认镜像仓库)，创建后不能切换绑定。
 
 ## 2. 在 Global 准备 HCS 凭据
 
@@ -55,7 +65,7 @@ ac config use-cluster global &&
 ac -n cpaas-system get cm -l cpaas.io/hcs-vm-template -L cpaas.io/hcs-vm-template
 ```
 
-若 Global 已登记同版本、同架构的同一镜像，直接进入第 4 节。若已有记录指向不同镜像，先核对版本和用途。仅缺少记录时执行以下命令。
+若 Global 已登记同版本、同架构的同一镜像，跳过下方登记命令。若已有记录指向不同镜像，先核对版本和用途。仅缺少记录时执行以下命令。
 
 ```bash
 cp -n "$SRC/02-hcs-image-configmap.yaml.example" "$D/image.yaml"
@@ -69,6 +79,8 @@ ac config use-cluster global &&
 ac apply -f "$D/image.yaml" &&
 ac get -f "$D/image.yaml" -o yaml
 ```
+
+共享仓库直接进入第 4 节。若使用专用仓库，先按[专用仓库准备](reference.md#步骤-3-确认镜像仓库)用 03 创建 Secret，记录名称供 04 引用。
 
 ## 4. 修改并渲染安装配置
 

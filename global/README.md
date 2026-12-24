@@ -1,21 +1,38 @@
 # 三节点 Global 现场部署
 
-本次在 kind 上以 root 执行。每段命令通过后再继续。只用 [install-config.yaml](install-config.yaml) 和 [mirror-registry-auth.txt](mirror-registry-auth.txt)。其他环境、独立 Worker 或扩容请看[配置与运维参考](reference.md)。
+本次在 kind 上以 root 执行。每段命令通过后再继续。按编号使用下表中的文件。其他环境、独立 Worker 或扩容请看[配置与运维参考](reference.md)。
 
-### 本次 PoC 登录信息
+ACP 控制台地址为 `156.3.1.63`，镜像仓库地址为 `156.3.1.26:443`。平台登录使用 [02-install-config.yaml](02-install-config.yaml) 中的管理员账号。仓库命令默认读取第 4 节准备的 `/root/registry.auth`。其他环境请更换测试凭据。
 
-| 用途 | 地址 | 用户名 | 密码 |
-|---|---|---|---|
-| ACP 控制台 | `156.3.1.63` | `admin@cpaas.io` | `AlaudaPoC@123` |
-| 镜像仓库 | `156.3.1.26:443` | `alauda` | `AlaudaPoC@123` |
+## 1. 部署顺序
 
-平台登录使用 [install-config.yaml](install-config.yaml) 中的管理员账号。仓库命令默认读取第 4 节准备的 `/root/registry.auth`。其他环境请更换测试凭据。
+| 文件 | 何时使用 | 按项目修改 |
+|---|---|---|
+| [01-mirror-registry-auth.txt](01-mirror-registry-auth.txt) | 第 4、5 节安装仓库并上传负载 | 第一行用户名、第二行密码，与 02 的 `global.registry` 保持一致 |
+| [02-install-config.yaml](02-install-config.yaml) | 第 6 节创建集群 | 见第 2 节，安装目录中的副本必须命名为 `install-config.yaml` |
+| [03-hcs-image-configmap.yaml.example](03-hcs-image-configmap.yaml.example) | 第 8 节验收后登记镜像 | IMS 名称、架构、OS 变体和组件版本 |
+| [04 控制面健康检查](04-machinehealthcheck-control-plane.yaml) | 可选，集群就绪后 | 集群名、检查名称和超时 |
+| [05 新增 Worker 组](05-new-worker-group.yaml) | 可选，扩容时 | 节点组、规格、网络、磁盘和节点地址 |
+| [06 Worker 健康检查](06-machinehealthcheck-worker.yaml) | 可选，已有 Worker 时 | 检查名称、集群名及节点组选择条件 |
 
-## 1. 明确部署范围
+本次使用 01–03。04–06 按需单独执行，详见[运维参考](reference.md)。
 
 三台新 ECS 同时运行控制面和平台组件，使用一个新 ELB。HCS Provider 自动创建资源。保留原有 ECS 和 `elb-Alauda`，无需另建虚拟机、监听器或 HAProxy。安装后 kind 长期提供仓库服务。
 
 ## 2. 现场复核
+
+换项目时，先在 kind 上修改 01 和 02，再准备安装目录。下表字段均在 02 中。修改地址、区域或根域名后，同步更新第 3 节命令变量和后续验收地址。
+
+| 02 中的字段 | 当前值或核对方式 |
+|---|---|
+| `global.registry` | `156.3.1.26:443`，核对地址和 01 中的认证信息 |
+| `global.platform` | `address` 与 ELB VIP 相同，`extraAddresses` 填外部入口。核对管理员账号和密码 |
+| `provider.hcs.credential` | 项目 ID `954be3ca2ea042d9af26f4d46c4e56a7`，区域 `sa-fb-1`，根域名 `fincloud.com`，协议 `https`。核对目标项目的 AK/SK |
+| `provider.hcs.network` | VPC `vpc-uob-ai-coding`，子网 `subnet-ee80`，安全组 `default` |
+| `provider.hcs.imageName / flavorName / availabilityZone` | `alaudaos-4.5.1-x86`、`s2.16u32g.cce.x86`、`X86_AZ` |
+| `cluster.sshKeys / ntpServers / network` | 更换为现场 SSH 公钥，NTP 当前为空，三个网段见下方 |
+| `provider.hcs.rootDisk / diskType`、`controlPlane.disks` | SSD，每台系统盘 100 GiB，containerd、kubelet、etcd、平台数据盘依次为 100、100、20、100 GiB |
+| `controlPlane.hosts`、`provider.hcs.elb` | 三台节点与五个 ELB 地址按下表分配。EIP 绑定见第 9 节 |
 
 | 角色 | 地址 |
 |---|---|
@@ -66,13 +83,7 @@ ss -lntp | grep -E ':(443|8080|12080|12443|16443) '
 umask 077
 D=/root/global-install
 mkdir -p "$D"
-# 使用仓库中的 PoC 测试配置（Git 克隆已包含，含测试凭据）
-cp -n /root/ACP_HCS/global/install-config.yaml "$D/install-config.yaml"
-chmod 600 "$D/install-config.yaml"
-cmp /root/ACP_HCS/global/install-config.yaml "$D/install-config.yaml"
 ```
-
-cmp 无输出表示配置一致。若不同，先核对安装副本，避免使用旧配置。
 
 **设置命令环境**。重新登录终端后，先重新执行本段。
 
@@ -81,7 +92,6 @@ D=/root/global-install
 I=/root/installer
 PLATFORM=156.3.1.63          # global.platform.address
 REG=156.3.1.26:443           # global.registry.address
-USER_REG=alauda              # global.registry.username
 REGION=sa-fb-1               # provider.hcs.credential.region
 DOMAIN=fincloud.com          # provider.hcs.credential.externalGlobalDomain
 case "$(uname -m)" in
@@ -109,28 +119,10 @@ tar -xzf mirror-registry-v3.1.2-5.x86_64.tar.gz
 cd mirror-registry-v3.1.2-5.x86_64
 ```
 
-**准备凭据，二选一**。确认可覆盖 `/root/registry.auth` 后执行。文件第一行为用户名，第二行为密码。
-
-使用本次已填凭据：
+确认可以覆盖 `/root/registry.auth` 后，复制仓库凭据。用户名和密码须与安装副本中的 `global.registry` 一致。
 
 ```bash
-install -m 600 /root/ACP_HCS/global/mirror-registry-auth.txt /root/registry.auth
-```
-
-或交互输入。用户名填 `alauda`，密码与安装副本的 `global.registry.password` 保持一致。
-
-```bash
-(
-  set -e
-  set +x
-  umask 077
-  read -rp 'Registry username: ' USERNAME
-  read -rsp 'Registry password: ' PASSWORD
-  printf '\n'
-  test -n "$USERNAME" && test -n "$PASSWORD" || exit 1
-  printf '%s\n%s\n' "$USERNAME" "$PASSWORD" > /root/registry.auth
-  chmod 600 /root/registry.auth
-)
+install -m 600 /root/ACP_HCS/global/01-mirror-registry-auth.txt /root/registry.auth
 ```
 
 **安装并验证**。凭据写入成功后再执行。仓库已安装时只执行状态和访问检查。
@@ -149,7 +141,7 @@ update-ca-certificates
   set -e
   set +x
   mapfile -t AUTH < /root/registry.auth
-  test "${AUTH[0]}" = "$USER_REG"
+  test -n "${AUTH[0]}" && test -n "${AUTH[1]}" || exit 1
   curl -fsS -u "${AUTH[0]}:${AUTH[1]}" "https://$REG/v2/_catalog"
 )
 ```
@@ -167,7 +159,7 @@ ls -l "$AC"
 grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
 ```
 
-确认 ac 可执行、版本匹配。上传时使用第 3 节的仓库地址和用户名，密码只在本次上传的子 Shell 中使用。
+确认 ac 可执行、版本匹配。上传时使用第 3 节的仓库地址，从 `/root/registry.auth` 读取账号和密码。
 
 <a id="registry-push"></a>
 
@@ -177,9 +169,8 @@ grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
   set +x
   cd "$I"
   REGISTRY_ADDRESS="${REG:?请先设置仓库地址}"
-  REGISTRY_USERNAME="${USER_REG-}"
   mapfile -t AUTH < /root/registry.auth
-  test "${AUTH[0]}" = "$REGISTRY_USERNAME"
+  REGISTRY_USERNAME="${AUTH[0]:?缺少仓库用户名}"
   REGISTRY_PASSWORD="${AUTH[1]:?仓库凭据第二行缺少密码}"
   bash res/upload.sh all "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
   bash res/upload.sh necessary "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
@@ -190,6 +181,14 @@ grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
 两次上传都成功后再创建集群。`necessary` 会额外上传安装器等制品。失败时先检查仓库写权限和 plugins 中的包。HCS 由下一节的 `ac` 读取安装副本中的 `global.registry` 认证信息，跳过手动运行 `setup.sh`。
 
 ## 6. 渲染 manifests 并创建 Global
+
+把 02 复制为安装器要求的文件名。重试时保留原副本，若 cmp 输出差异，先核对实际安装配置再继续。
+
+```bash
+cp -n /root/ACP_HCS/global/02-install-config.yaml "$D/install-config.yaml"
+chmod 600 "$D/install-config.yaml"
+cmp /root/ACP_HCS/global/02-install-config.yaml "$D/install-config.yaml"
+```
 
 先渲染并核对三台机器，再执行创建。
 
@@ -240,12 +239,12 @@ ls "$D/manifests"
 
 确认 3 台机器 Running、3 个节点 Ready、地址与第 2 节上表一致、两个 provider（Cluster Bootstrap Provider、HCS Infrastructure Provider）已出现在 global 上、基础模块 Completed Healthy、仓库 Ready 且端点为 `156.3.1.26:443`，管理员可登录控制台。
 
-**登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](02-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
+**登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](03-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
 
 ```bash
 umask 077
 D=/root/global-install
-cp -n /root/ACP_HCS/global/02-hcs-image-configmap.yaml.example "$D/image.yaml"
+cp -n /root/ACP_HCS/global/03-hcs-image-configmap.yaml.example "$D/image.yaml"
 vi "$D/image.yaml"
 ```
 
@@ -297,11 +296,11 @@ vi "$D/image.yaml"
   read -rsp '平台令牌 > ' TOKEN
   echo
   mapfile -t AUTH < /root/registry.auth
-  test "${AUTH[0]}" = "$USER_REG"
+  test -n "${AUTH[0]}" && test -n "${AUTH[1]}" || exit 1
   PASS="${AUTH[1]:?仓库凭据第二行缺少密码}"
   violet push /root/packages/publish --platform-address "https://$PLATFORM" \
     --platform-token "$TOKEN" --clusters "global" \
-    --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
+    --dest-repo "$REG" --username "${AUTH[0]}" --password "$PASS"
 )
 ```
 
