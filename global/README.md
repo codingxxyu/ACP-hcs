@@ -150,12 +150,23 @@ update-ca-certificates
 
 ## 5. 解压 Core 并上传平台镜像
 
-在 kind 上执行。只将 Aligned 包放入 plugins，Agnostic 包留到第 10 节发布。
+### 5.1 准备 Provider 插件
+
+从客户门户下载 ACP 4.5.1 对应架构的全部 ACP Common Aligned Extensions，放入 kind 的 `/root/packages/aligned/`。上传前按发布清单核对以下两个插件，缺包先补齐。
+
+| 插件 | 用途 |
+|---|---|
+| Alauda Container Platform Cluster Bootstrap Provider（原 Kubeadm Provider） | 初始化 Kubernetes 和管理控制面 |
+| Alauda Container Platform Infrastructure Provider for Huawei Cloud Stack（原 HCS Infrastructure Provider） | 创建和管理 HCS 云资源 |
+
+### 5.2 上传安装负载
+
+将全部 Aligned 包复制到 Core 的 `plugins/`，Agnostic 包留到第 10 节发布。
 
 ```bash
 tar -xf /root/packages/core.tar -C /root
 cp /root/packages/aligned/*.tgz "$I/plugins/"
-ls -l "$AC"
+ls -l "$AC" "$I/plugins/"
 grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
 ```
 
@@ -207,6 +218,15 @@ ls "$D/manifests"
 
 ## 7. 监控 8 个阶段
 
+**Provider 插件安装由第 6 节的 `ac adm alpha global create` 自动完成。** 第 2 阶段安装到临时 bootstrap 集群，第 8 阶段安装到正式 Global。无需提前手动安装。第 2 阶段停滞时，在 kind 另开终端检查拉取镜像和启动事件。
+
+```bash
+/root/installer/res/amd64/ac --kubeconfig /var/cpaas/data/alauda.kubeconfig -n cpaas-system get pods
+/root/installer/res/amd64/ac --kubeconfig /var/cpaas/data/alauda.kubeconfig -n cpaas-system get events --sort-by=.metadata.creationTimestamp | tail -30
+```
+
+若提示缺镜像，核对第 5 节插件包和两次上传结果。修复后等原 create 退出再重跑。第 8 阶段等待插件时，按第 8 节登录 Global 查看 ModuleConfig。两项都在则继续等待，缺项联系技术支持。
+
 等待安装的 8 个阶段完成。可在 kind 另开终端运行 `/root/installer/res/amd64/ac adm alpha global status` 查看进度（bootstrap 集群存在时可用）。
 
 | # | 阶段 | 发生的事 | 完成条件 |
@@ -230,6 +250,8 @@ ls "$D/manifests"
 "$AC" login "https://${PLATFORM:?请先设置新 VIP}" --name hcs-global
 "$AC" config use-cluster global &&
 "$AC" get moduleconfigs | grep cluster-api-provider
+"$AC" -n cpaas-system get deployments | grep cluster-api-provider
+"$AC" get crd hcsclusters.infrastructure.cluster.x-k8s.io hcsmachines.infrastructure.cluster.x-k8s.io hcsmachinetemplates.infrastructure.cluster.x-k8s.io hcsmachineconfigpools.infrastructure.cluster.x-k8s.io
 "$AC" get nodes -o wide
 "$AC" -n cpaas-system get machines.cluster.x-k8s.io
 "$AC" get clustermodule global -o jsonpath='{.status.base.deployStatus}{" "}{.status.base.runningStatus}{"\n"}'
@@ -237,7 +259,7 @@ ls "$D/manifests"
 "$AC" -n cpaas-system get pods
 ```
 
-确认 3 台机器 Running、3 个节点 Ready、地址与第 2 节上表一致、两个 provider（Cluster Bootstrap Provider、HCS Infrastructure Provider）已出现在 global 上、基础模块 Completed Healthy、仓库 Ready 且端点为 `156.3.1.26:443`，管理员可登录控制台。
+确认 3 台机器 Running、3 个节点 Ready、地址与第 2 节上表一致、两个 provider（Cluster Bootstrap Provider、HCS Infrastructure Provider）均已安装且控制器副本全部 Ready、四项 HCS CRD 均存在、基础模块 Completed Healthy、仓库 Ready 且端点为 `156.3.1.26:443`，管理员可登录控制台。
 
 **登记 Global 镜像（供后续升级定位镜像）**。每个上传到 HCS 的镜像都要在 `global` 上登记 image ConfigMap：创建集群不读取它，但以后升级只能靠它找到镜像。从[镜像登记模板](03-hcs-image-configmap.yaml.example) 复制现场文件并按下表替换所有同名占位符，镜像变体和架构按实际下载包选择。
 

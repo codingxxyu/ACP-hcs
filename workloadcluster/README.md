@@ -37,6 +37,37 @@ echo
 
 记下平台默认 Kubernetes 版本和仓库地址。IMS 镜像必须携带相同的 Kubernetes 版本。使用专用仓库时，在第 3 节后完成[专用仓库准备](reference.md#步骤-3-确认镜像仓库)，创建后不能切换绑定。
 
+### 1.1 检查和补装 Provider 插件
+
+在已完成安装的 Global 上检查。两个插件都已就绪时跳过补装。仅有 ModuleConfig 记录但控制器未就绪时，先排查 Pod 事件。
+
+```bash
+ac config use-cluster global &&
+ac -n cpaas-system get deployments | grep cluster-api-provider
+ac get crd hcsclusters.infrastructure.cluster.x-k8s.io hcsmachines.infrastructure.cluster.x-k8s.io hcsmachinetemplates.infrastructure.cluster.x-k8s.io hcsmachineconfigpools.infrastructure.cluster.x-k8s.io
+```
+
+1. 在管理员视图进入「Marketplace → Cluster Plugins」，选择 `global`。查找 **Alauda Container Platform Cluster Bootstrap Provider** 和 **Alauda Container Platform Infrastructure Provider for Huawei Cloud Stack**。
+2. 插件已上架时直接进入下一步。若缺包，从客户门户的 ACP Common Aligned Extensions 下载与 Global 版本和架构匹配的缺失包。将待发布的 tgz 单独放入 `/root/packages/providers/`。在有 Violet 4.2.13+ 的管理机上执行以下命令。REG 使用第 1 节查到的实际仓库地址，平台令牌从个人资料的 API Tokens 创建。
+
+```bash
+(
+  set -e
+  set +x
+  read -rp '仓库地址 > ' REG
+  read -rp '仓库用户名 > ' USER_REG
+  read -rsp '仓库密码 > ' PASS
+  echo
+  read -rsp '平台令牌 > ' TOKEN
+  echo
+  violet push /root/packages/providers --platform-address "https://$PLATFORM" \
+    --platform-token "$TOKEN" --clusters global \
+    --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
+)
+```
+
+3. 回到集群插件页面，依次安装缺少的 Bootstrap 和 HCS 插件，目标均选 `global`。安装完成后重新检查 ModuleConfig、Deployment 和 CRD。确认两个插件均已安装、控制器副本全部 Ready、四项 CRD 均存在，再继续。
+
 ## 2. 在 Global 准备 HCS 凭据
 
 首次创建用全新的目录。已有集群重试前先看[重跑条件](reference.md#7-重跑-create-的规则)。如复用已经核实的凭据 Secret，跳过本节并在第 4 节填写它的实际名称。
