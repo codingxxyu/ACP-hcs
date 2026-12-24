@@ -126,6 +126,7 @@ vi "$D/install-config.yaml"
 | 字段 | 填写内容 |
 |---|---|
 | cluster.clusterName、sshKeys | 与 W 一致的实际集群名、完整 SSH 公钥。不要把变量名写进 YAML |
+| cluster.ntpServers | 已填 `172.27.194.6`，与 Global 使用同一时间源。确认业务网段可访问 UDP 123，新节点上线后复核同步状态 |
 | credentialRef | 第 2 节 Secret 的实际名称，例如 prod01-hcs，命名空间 cpaas-system |
 | provider.hcs | 镜像名称、规格 API 名、系统盘大小和磁盘类型 |
 | provider.hcs.network、elb | VPC、安全组、主子网、VIP、两组转发地址 |

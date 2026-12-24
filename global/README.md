@@ -29,10 +29,17 @@ ACP 控制台地址为 `156.3.1.63`，镜像仓库地址为 `156.3.1.26:443`。�
 | `global.platform` | `address` 与 ELB VIP 相同，`extraAddresses` 填外部入口。核对管理员账号和密码 |
 | `provider.hcs.credential` | 项目 ID `954be3ca2ea042d9af26f4d46c4e56a7`，区域 `sa-fb-1`，根域名 `fincloud.com`，协议 `https`。核对目标项目的 AK/SK |
 | `provider.hcs.network` | VPC `vpc-uob-ai-coding`，子网 `subnet-ee80`，安全组 `default` |
-| `provider.hcs.imageName / flavorName / availabilityZone` | `alaudaos-4.5.1-x86`、`s2.16u32g.cce.x86`、`X86_AZ` |
-| `cluster.sshKeys / ntpServers / network` | 更换为现场 SSH 公钥，NTP 当前为空，三个网段见下方 |
+| `provider.hcs.imageName / flavorName / availabilityZone` | `alaudaos-4.5.1-x86`、`16vCPUs_32GB_X86`、`az1.x86` |
+| `cluster.ntpServers` | 已填 `172.27.194.6`。创建前确认所有节点可访问 UDP 123，kind 需单独同步。换项目时向网络管理员核对地址 |
+| `cluster.sshKeys / network` | 更换为现场 SSH 公钥，三个网段见下方 |
 | `provider.hcs.rootDisk / diskType`、`controlPlane.disks` | SSD，每台系统盘 100 GiB，containerd、kubelet、etcd、平台数据盘依次为 100、100、20、100 GiB |
 | `controlPlane.hosts`、`provider.hcs.elb` | 三台节点与五个 ELB 地址按下表分配。EIP 绑定见第 9 节 |
+
+**核对 HCS 实际参数**：切到目标资源空间，打开申请页，按 F12 → Network → Fetch/XHR，刷新后看 Preview/Response，无需提交订单。
+
+- ECS：在 `flavors` 中按核数和内存定位，取 `name` 和 `availability_zones` 中的目标值。本现场 `X86_AZ` 是显示名，API 值为 `az1.x86`。
+- EVS：在 `types` 中取 `volume_types[].name`，核对 `extra_specs` 的 `HW:availability_zone` 或 `RESKEY:availability_zones` 是否包含目标 AZ。不要填 `VBD`、`Thin` 或后端名称。
+- IMS：在私有镜像中核对 `name`、架构、启动方式、状态和最小系统盘。项目 ID 取「我的设置 → 资源空间」，不是用户 ID 或租户 ID。
 
 | 角色 | 地址 |
 |---|---|
@@ -47,11 +54,14 @@ ACP 控制台地址为 `156.3.1.63`，镜像仓库地址为 `156.3.1.26:443`。�
 
 - **地址**　在 `vpc-uob-ai-coding` 的 `subnet-ee80`（156.3.1.0/24）复查 .60–.67 全部空闲。这些地址位于 DHCP 池中。保留已占用的 .41 和 .50。按[网络表](reference.md#16-网络连通性)核对安全组。
 - **网段**　Pod `100.100.10.0/24`、Service `100.100.20.0/24`、Join `100.64.0.0/16`。确认路由无重叠，两个 /24 分别满足平台和扩展高峰容量。
-- **资源**　确认项目 `sa-fb-1_UOB-AI-Coding` 的授权及剩余配额。X86_AZ 内使用 `s2.16u32g.cce.x86`，合计 48 核、96 GB、15 块 SSD 共 1260 GiB，另需 1 个 ELB 和 1 个云服务器组。IMS 镜像 `alaudaos-4.5.1-x86` 可用，系统盘 100 GiB。
+- **资源**　确认项目 `sa-fb-1_UOB-AI-Coding` 的授权及剩余配额。在 `az1.x86` 使用 `16vCPUs_32GB_X86`，合计 48 核、96 GB、15 块 SSD 共 1260 GiB，另需 1 个 ELB 和 1 个云服务器组。IMS 镜像 `alaudaos-4.5.1-x86` 可用，系统盘 100 GiB。
 - **安装机**　kind 保持固定地址，安装空间 300 GB、仓库空间 200 GB。核对下列输出和 [bootstrap 条件](reference.md#13-bootstrap-节点)。
 
 ```bash
 id -u
+date -u
+timedatectl status
+if command -v chronyc >/dev/null; then chronyc tracking; chronyc sources -v; fi
 df -h /root /var /opt
 lsblk
 swapon -s
@@ -65,7 +75,7 @@ cat /etc/resolv.conf
 ss -lntp | grep -E ':(443|8080|12080|12443|16443) '
 ```
 
-预期 root、无 swap 和容器运行时、AppArmor 已禁用、无 /etc/cni、DNS 可用。首次安装仓库前确认 443 空闲。检查无匹配项时 grep 可返回 1。
+先对照可信时间源确认 kind 已同步，新节点上线后逐台复核 `date -u` 和同步状态。预期 root、无 swap 和容器运行时、AppArmor 已禁用、无 /etc/cni、DNS 可用。首次安装仓库前确认 443 空闲。检查无匹配项时 grep 可返回 1。
 
 ## 3. 准备安装目录
 
@@ -147,6 +157,15 @@ update-ca-certificates
 ```
 
 新仓库返回 `{"repositories":[]}`，已有仓库会列出镜像。401 时核对账号和密码。证书报错时检查 CA 和证书中的访问 IP。还需确认新节点信任该仓库证书。
+
+**使用已有仓库时核对端口**。在仓库主机查看监听端口和服务状态。HTTPS 省略端口仍走 443。使用其他端口时，将 02 的 `global.registry.address` 和第 3 节的 `REG` 同步改成实际的 `主机:端口`，确认节点能访问该端口。上传负载前先用上面的 curl 验证认证和证书，不加 `-k`。
+
+```bash
+ss -lntp
+./mirror-registry status
+```
+
+若已有 Provider Pod 报 `x509: certificate signed by unknown authority`，检查这些 Pod 所在节点的容器运行时是否信任仓库 CA。安装机上的 curl 成功只验证安装机。修改项目 YAML 不会更新已创建的 Pod。
 
 ## 5. 解压 Core 并上传平台镜像
 
@@ -241,6 +260,8 @@ ls "$D/manifests"
 | 8 | `Finalized` | 在 `global` 安装两个 provider，写 output/kubeconfig，删除 bootstrap 集群 | provider Ready、kubeconfig 可用 |
 
 失败时查看安装目录 `$D/logs/ac.log` 和 `cpaas-installer.log`，按 [排障表](reference.md#8-排障) 处理。第 4 阶段先核对凭据和资源名称，第 5 阶段检查 kind 到 VIP 的 TCP 6443。**不要删除资源重试**；中断后重跑同一 `create` 命令即可，已完成的工作会跳过。
+
+**第 4 阶段停在 1/3**：若首台 ECS 已 `ACTIVE`，但 KCP 报 `EtcdMemberHealthy=Unknown`，且 etcd 日志出现 `x509 ... current time ... is before ...`，先比对 kind 和该节点的 `date -u`。本次首台落后 9 分 39 秒，临时校时后安装继续。漏填 NTP 时的处理见[现场排查记录](../troubleshooting.md#ntp-recovery)。
 
 ## 8. 内网验收与镜像登记
 

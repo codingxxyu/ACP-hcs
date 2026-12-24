@@ -65,8 +65,8 @@ cluster:
   # [按需] CL-14。默认生成。16、24 或 32 字节 aescbc 密钥的 base64（不是配置文件），用于 Secret 静态加密。
   #   生成的密钥只保存在 <install-dir>/manifests/；必须保留该目录，或在这里设置密钥。
   # encryptionProviderConfig: <encryption-key>
-  # [按需] CL-13。默认 []。写入 chronyd 配置，优先于镜像中的时间源。
-  ntpServers: []
+  # [创建前必核] CL-13。本项目与 Global 使用同一 NTP，确认业务网段可访问 UDP/123。换项目时核对地址。
+  ntpServers: ["172.27.194.6"]
   # 保留 network 以使用项目预设。不允许 loadBalancer，三个 CIDR 有默认值；
   # 三个 CIDR 都不能与主机网络或同一 global 下其他集群的 CIDR 重叠。
   network:
@@ -84,6 +84,7 @@ provider:
     # (1) [必改] HCS-08。已上传到 HCS 的 Alauda OS 镜像名，所有节点由它创建；必须携带 ac 将安装的 Kubernetes 版本。
     imageName: <image-name>
     # (2) [必改] HCS-10。默认 ECS flavor（API 名称）。除非每个节点组都设置了 hcs.flavorName，否则必填。
+    #     申请 ECS → F12 → Network → flavors：核对 name 和 availability_zones，不照抄显示名。
     #     节点组上的 cpuCore、memoryGiB 会被拒绝。
     flavorName: <flavor-name>
     # (3) [按需] HCS-12。默认为 HCS 报告的第一个可用区；节点组可覆盖。provider 拒绝 HCS 未返回的名称。
@@ -109,6 +110,7 @@ provider:
         ips: [<l7-ip-1>, <l7-ip-2>]
     # (6) [必改] HCS-14。所有节点的系统盘；除非每个节点组都设置 hcs.rootDisk，否则必填。
     #     type [按需]：SSD（默认）、SAS 或 SATA；sizeGiB：必填，大于 0。
+    #     申请云硬盘 → F12 → Network → types：用 volume_types[].name，核对 extra_specs 中的 AZ。
     rootDisk:
       type: SSD
       sizeGiB: <root-disk-gib>

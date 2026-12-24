@@ -221,7 +221,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | HCS-06 | IAM schema | IAM 端点协议（按需） | `https`（默认）/ `http` | G: `provider.hcs.credential.schema` | |
 | HCS-07 | global 镜像名 | 上传 Alauda OS `qcow2` 后在 HCS 中的确切名称；携带 Core Package 的 Kubernetes 版本（必改） | 变体代码是镜像名的一部分，如 `alaudaos-45.m55.<timestamp>-0` | G: `provider.hcs.imageName`（`<image-name>`） | |
 | HCS-09 | global 默认 flavor | ECS flavor 的 API 名称（必改） | `<flavor-name>` | G: `provider.hcs.flavorName` | |
-| HCS-11 | global 默认可用区 | 可用区 API 名称；不填取 HCS 报告的第一个（按需） | `<az>` | G: `provider.hcs.availabilityZone`（模板中为注释） | |
+| HCS-11 | global 默认可用区 | 从 ECS `flavors` 的 `availability_zones` 取 API 值，并核对 EVS 卷类型支持该 AZ | `az1.x86`（本项目） | G: `provider.hcs.availabilityZone` | |
 | HCS-13 | global 系统盘 | `sizeGiB` 必改，大于 0；`type` 按需 | `type: SSD`，`sizeGiB: <root-disk-gib>` | G: `provider.hcs.rootDisk.type`、`.sizeGiB` | |
 | HCS-15 | global 数据盘类型 | 数据盘和持久盘的 EVS 类型（按需） | `SSD`（默认）/ `SAS` / `SATA` | G: `provider.hcs.diskType` | |
 
@@ -266,7 +266,7 @@ Kubernetes / containerd / etcd 的 4.5.0 → 4.5.1 版本对照见顶层 README�
 | CL-07 | PKCS#12 包 | 代替 CL-05/06；含 CA 链会被拒绝（按需） | `<console-pkcs12-file>` | G: `global.platform.cert.pkcs12CertificateFile`（注释） | |
 | CL-08 | PKCS#12 密码 | （按需） | `<password>` | G: `global.platform.cert.pkcs12Password`（注释） | |
 | CL-09 | global SSH 公钥 | 节点 `boot` 用户（必改） | `<ssh-public-key>` | G: `cluster.sshKeys` | |
-| CL-10 | global NTP | 为空时用镜像的时间配置（按需） | `[]`（默认） | G: `cluster.ntpServers` | |
+| CL-10 | global NTP | 本项目已填内网 NTP，kind 单独同步；为空时沿用镜像配置 | `["172.27.194.6"]` | G: `cluster.ntpServers` | |
 | CL-16 | global 集群名 | 固定为 `global`，不需填写 | `global` | [05-new-worker-group.yaml](05-new-worker-group.yaml)、[04-machinehealthcheck-control-plane.yaml](04-machinehealthcheck-control-plane.yaml)、[06-machinehealthcheck-worker.yaml](06-machinehealthcheck-worker.yaml) 的 `<cluster-name>` | `global` |
 
 #### 镜像仓库

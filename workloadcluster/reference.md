@@ -10,7 +10,7 @@
 
 ## 文件
 
-编号即执行顺序。每个模板复制一份改完再用；模板本身不含真实值。
+编号即执行顺序。每个模板复制一份改完再用；换项目时核对预填的 NTP、网段和测试凭据。
 
 | 文件 | 用途 | 时机 | 要填的值（行名） |
 |---|---|---|---|
@@ -185,7 +185,7 @@ HCS 凭据 Secret 本身按原文用 env 文件 + `ac create secret` 命令创�
 |---|---|---|---|---|---|
 | CL-11 | 业务集群名 | DNS-1123 subdomain，最多 63 字符，不能是 `global` 或以 `global-` 开头（必改） | `<cluster-name>` | W: `cluster.clusterName`；本目录各 YAML 与命令的 `<cluster-name>` | |
 | CL-12 | 业务集群 SSH 公钥 | 节点 `boot` 用户（必改） | `<ssh-public-key>` | W: `cluster.sshKeys` | |
-| CL-13 | 业务集群 NTP | 为空时用镜像的时间配置（按需） | `[]`（默认） | W: `cluster.ntpServers` | |
+| CL-13 | 业务集群 NTP | 本项目已填内网 NTP，确认业务节点可达；为空时沿用镜像配置 | `["172.27.194.6"]` | W: `cluster.ntpServers` | |
 | CL-14 | 业务集群加密密钥 | 16/24/32 字节 aescbc 密钥的 base64；不填则生成并只保存在 `manifests/`（按需） | `<encryption-key>` | W: `cluster.encryptionProviderConfig`（注释） | |
 | CL-15 | HCS 凭据 Secret 名 | `global` 的 `cpaas-system` 中（必改） | `<credential-secret-name>` | W: `credentialRef.name`；`ac create secret generic <credential-secret-name>` | |
 

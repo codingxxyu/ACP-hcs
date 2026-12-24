@@ -16,7 +16,8 @@ global:
 cluster:
   sshKeys:
     - 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQC1GuBYZD/GMeTBblDiRcw9bhqrXkT7NqoYQyqQzFnYWtHNW8qq7oY1qIwqGlds6c1R9cim78OeuXnF96T9BkdHPlrJ1NV3/I0sm1MaGHk4tHC2FRfPCeyP9xfE1Y3d8jYqoN1TpHQVuz6rR1gB+7L1Ecv2X0n03kx461vsucxY50Nmnknd71MGV1kGJN1guay2IHc0f9BrTaRNAPKKfrf5zNNcB550cKJMQrntDUYKRA9QvnjzyqmqgIZ/b1/Thd0X7ueApF5tkKnjp59qUeNs9LCt+9/Tk7996G9K0zUM/qpWpKAQ1DZV/UgzqCO7vQlxnNbdWv3PtEwQCh5QNcPhexm2YOVRO5YDjxP8TrLaZe25aaCTHVjK2AvKNTJSJGo+bCwch5fORAkVynf4IaIiWR7TUMVqJu3VPjSoaPX5t7lzeVnSf3rVqJHbCNVFRoFqjSWYXmPBDK9ciBVyKxZSg5wIxsqUC3lg/NdXTFVSioflyjW5vcrBmOHGpxojk5k= root@ecs-19b2'
-  ntpServers: []
+  # [创建前必核] 本项目内网 NTP，节点须能访问 UDP/123；kind 单独同步。换项目时向网络管理员核对。
+  ntpServers: ["172.27.194.6"]
   network:
     podCIDR: 100.100.10.0/24
     serviceCIDR: 100.100.20.0/24
@@ -33,11 +34,12 @@ provider:
       region: 'sa-fb-1'
       externalGlobalDomain: 'fincloud.com'
       schema: https
-    # 按 IMS 截图预填，确认镜像已可用且名称完全一致。
+    # IMS 私有镜像：核对 name、可用状态、架构和启动方式。
     imageName: alaudaos-4.5.1-x86
-    # 控制面规格和可用区暂参考 bootstrap（kind），部署前确认。
-    flavorName: s2.16u32g.cce.x86
-    availabilityZone: X86_AZ
+    # 申请 ECS → F12 → Network → flavors：按 CPU、内存和 AZ 选记录，填 name。
+    flavorName: 16vCPUs_32GB_X86
+    # 同一记录的 availability_zones 中选目标 AZ。本现场 X86_AZ 是显示名。
+    availabilityZone: az1.x86
     network:
       vpcName: vpc-uob-ai-coding
       securityGroupName: default
@@ -49,6 +51,7 @@ provider:
         ips: [156.3.1.64, 156.3.1.65]
       l7:
         ips: [156.3.1.66, 156.3.1.67]
+    # 申请云硬盘 → F12 → Network → types：两处类型取 volume_types[].name，核对 extra_specs 中的 AZ。
     rootDisk:
       type: SSD
       sizeGiB: 100

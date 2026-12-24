@@ -6,6 +6,7 @@
 |---|---|---|
 | 开工前确认 | [交付检查单](delivery-checklist.md) | 地址、权限、容量和安装介质已核实 |
 | 本次安装 | [Global 现场手册](global/README.md) | 三节点 Ready，内外入口可登录，完成备份 |
+| 本次排障记录 | [HCS 部署排查记录](troubleshooting.md) | 持续记录当前进度、已验证参数和恢复操作 |
 | 后续新增业务集群 | [业务集群现场手册](workloadcluster/README.md) | 四阶段完成，业务节点 Ready |
 | 其他拓扑、变更和排障 | [Global 参考](global/reference.md) · [业务集群参考](workloadcluster/reference.md) | 按目标集群选择对应章节 |
 
