@@ -11,7 +11,7 @@
 #   用于 global 集群自身时，原文前提还要求：基础设施 provider 和 Cluster Bootstrap Provider 已装在 global 上
 #   （用 ac 安装在 HCS 上的 global 已具备）。
 #
-# 使用前必改（右侧为 global/README.md「环境参数表」中的行名）：
+# 使用前必改（右侧为 global/reference.md「环境参数表」中的行名）：
 #   <machinehealthcheck-name>   GW-17
 #   <cluster-name>              CL-16（global 侧固定为 global）
 #

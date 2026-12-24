@@ -16,14 +16,14 @@
 #
 # 放在哪里：bootstrap 节点（必须在 global 集群所在 VPC 内）的 <install-dir>/install-config.yaml
 #   （原文示例 <install-dir> 为 /root/global-install）。ac 不创建该目录和文件。
-# 怎么用（原文命令，步骤见 global/README.md）：
+# 怎么用（原文命令，步骤见 global/reference.md）：
 #   chmod 600 <install-dir>/install-config.yaml
 #   <extract-dir>/res/<arch>/ac adm alpha global manifests \
 #     --dir <install-dir> --provider <baremetal|dcs|vsphere|hcs>      # 可选，只渲染；HCS 取 hcs
 #   <extract-dir>/res/<arch>/ac adm alpha global create --dir <install-dir> --provider hcs
 #   <extract-dir>/res/<arch>/ac adm alpha global status                # 另开终端看进度
 #
-# 使用前必改（右侧为 global/README.md「环境参数表」中的行名）：
+# 使用前必改（右侧为 global/reference.md「环境参数表」中的行名）：
 #   <host>:<port>                              REG-01  外部镜像仓库地址
 #   <user> / <password>（registry 下）         REG-02 / REG-03  仓库账号（匿名时删除这两行）
 #   <platform-domain-or-ip>                    CL-01   平台访问地址

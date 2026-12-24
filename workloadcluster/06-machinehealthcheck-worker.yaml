@@ -10,7 +10,7 @@
 # 怎么用：原文没有给出创建命令（文档未说明）。原文前提：管理集群上至少已有一个 MachineDeployment 或 KubeadmControlPlane。
 #   作用于业务集群；资源本身仍创建在 global 上。
 #
-# 使用前必改（右侧为 workloadcluster/README.md「环境参数表」中的行名）：
+# 使用前必改（右侧为 workloadcluster/reference.md「环境参数表」中的行名）：
 #   <machinehealthcheck-name>   WW-17
 #   <cluster-name>              CL-11（业务集群名，同 install-config.yaml 的 cluster.clusterName）
 #
