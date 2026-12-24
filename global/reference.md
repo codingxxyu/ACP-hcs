@@ -393,7 +393,7 @@ nc -vz "iam-apigateway-proxy.$DOMAIN" 443
 for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
 ```
 
-确认 ac 可执行、四个 API 可达。按[上传命令](README.md#registry-push)依次上传 all 和 necessary，成功后返回步骤 3。匿名推送时先执行 `USER_REG=""`，密码提示时直接回车。
+确认 ac 可执行、四个 API 可达。按[上传命令](README.md#registry-push)依次上传 all 和 necessary，成功后返回步骤 3。认证仓库先准备 /root/registry.auth（第一行用户名、第二行密码）。匿名推送时跳过读取和校验 AUTH 的三行，将 REGISTRY_USERNAME 和 REGISTRY_PASSWORD 都设为空字符串。
 
 #### 步骤 3. 创建安装目录
 

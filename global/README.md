@@ -2,6 +2,15 @@
 
 本次在 kind 上以 root 执行。每段命令通过后再继续。只用 [install-config.yaml](install-config.yaml) 和 [mirror-registry-auth.txt](mirror-registry-auth.txt)。其他环境、独立 Worker 或扩容请看[配置与运维参考](reference.md)。
 
+### 本次 PoC 登录信息
+
+| 用途 | 地址 | 用户名 | 密码 |
+|---|---|---|---|
+| ACP 控制台 | `156.3.1.63` | `admin@cpaas.io` | `AlaudaPoC@123` |
+| 镜像仓库 | `156.3.1.26:443` | `alauda` | `AlaudaPoC@123` |
+
+平台登录使用 [install-config.yaml](install-config.yaml) 中的管理员账号。仓库命令默认读取第 4 节准备的 `/root/registry.auth`。其他环境请更换测试凭据。
+
 ## 1. 明确部署范围
 
 三台新 ECS 同时运行控制面和平台组件，使用一个新 ELB。HCS Provider 自动创建资源。保留原有 ECS 和 `elb-Alauda`，无需另建虚拟机、监听器或 HAProxy。安装后 kind 长期提供仓库服务。
@@ -90,7 +99,7 @@ for api in ecs evs vpc; do nc -vz "$api.$REGION.$DOMAIN" 443; done
 <a id="poc-upload"></a>
 ## 4. 创建镜像仓库
 
-在 kind 上用 root 执行。将 `mirror-registry-v3.1.2-5.x86_64.tar.gz` 放在 `/root/packages/`。首次安装默认监听 HTTPS 443，数据写入 `/opt/mirror-registry/data`。确认端口空闲、数据盘挂载正确。已有可用仓库直接到第 5 节。
+在 kind 上用 root 执行。将 `mirror-registry-v3.1.2-5.x86_64.tar.gz` 放在 `/root/packages/`。首次安装默认监听 HTTPS 443，数据写入 `/opt/mirror-registry/data`。确认端口空闲、数据盘挂载正确。已有可用仓库时也要准备 /root/registry.auth，跳过解压和安装。
 
 **解压安装包**
 
@@ -136,10 +145,16 @@ install -m 600 /root/ACP_HCS/global/mirror-registry-auth.txt /root/registry.auth
 ```bash
 install -m 644 /opt/mirror-registry/conf/ca.crt /usr/local/share/ca-certificates/alauda-registry.crt
 update-ca-certificates
-curl -fsS -u "$USER_REG" "https://$REG/v2/_catalog"
+(
+  set -e
+  set +x
+  mapfile -t AUTH < /root/registry.auth
+  test "${AUTH[0]}" = "$USER_REG"
+  curl -fsS -u "${AUTH[0]}:${AUTH[1]}" "https://$REG/v2/_catalog"
+)
 ```
 
-按提示输入密码。新仓库返回 `{"repositories":[]}`，已有仓库会列出镜像。401 时核对账号和密码。证书报错时检查 CA 和证书中的访问 IP。还需确认新节点信任该仓库证书。
+新仓库返回 `{"repositories":[]}`，已有仓库会列出镜像。401 时核对账号和密码。证书报错时检查 CA 和证书中的访问 IP。还需确认新节点信任该仓库证书。
 
 ## 5. 解压 Core 并上传平台镜像
 
@@ -163,8 +178,9 @@ grep -F 'v1.36.4-acp.4' "$I/res/product.yaml"
   cd "$I"
   REGISTRY_ADDRESS="${REG:?请先设置仓库地址}"
   REGISTRY_USERNAME="${USER_REG-}"
-  read -rsp 'Registry password: ' REGISTRY_PASSWORD
-  printf '\n'
+  mapfile -t AUTH < /root/registry.auth
+  test "${AUTH[0]}" = "$REGISTRY_USERNAME"
+  REGISTRY_PASSWORD="${AUTH[1]:?仓库凭据第二行缺少密码}"
   bash res/upload.sh all "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
   bash res/upload.sh necessary "$REGISTRY_ADDRESS" "$REGISTRY_USERNAME" "$REGISTRY_PASSWORD"
   echo 'all 和 necessary 均已成功'
@@ -280,8 +296,9 @@ vi "$D/image.yaml"
   set +x
   read -rsp '平台令牌 > ' TOKEN
   echo
-  read -rsp '仓库密码 > ' PASS
-  echo
+  mapfile -t AUTH < /root/registry.auth
+  test "${AUTH[0]}" = "$USER_REG"
+  PASS="${AUTH[1]:?仓库凭据第二行缺少密码}"
   violet push /root/packages/publish --platform-address "https://$PLATFORM" \
     --platform-token "$TOKEN" --clusters "global" \
     --dest-repo "$REG" --username "$USER_REG" --password "$PASS"
